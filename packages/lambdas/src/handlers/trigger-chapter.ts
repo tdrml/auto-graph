@@ -127,12 +127,11 @@ export const handler = withSQSHandler(async (workItem, context) => {
       nodeId,
       repoName: project.repoName,
     });
-    await enqueue(config.SQS_QUEUE_URL_PREFIX, {
-      type: 'TRIGGER_CHAPTER',
-      projectId,
-      nodeId,
-      chapterNumber,
-    });
+    await enqueue(
+      config.SQS_QUEUE_URL_PREFIX,
+      { type: 'TRIGGER_CHAPTER', projectId, nodeId, chapterNumber },
+      { delaySeconds: 60 },
+    );
     return;
   }
 

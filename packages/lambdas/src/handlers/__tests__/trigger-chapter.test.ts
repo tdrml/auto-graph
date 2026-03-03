@@ -421,13 +421,14 @@ describe('TRIGGER_CHAPTER — happy path', () => {
 
     expect(vi.mocked(launchECSTask)).not.toHaveBeenCalled();
     expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
-    const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
+    const [, enqueuedItem, enqueueOptions] = vi.mocked(enqueue).mock.calls[0]!;
     expect(enqueuedItem.type).toBe('TRIGGER_CHAPTER');
     if (enqueuedItem.type === 'TRIGGER_CHAPTER') {
       expect(enqueuedItem.projectId).toBe('proj-123');
       expect(enqueuedItem.nodeId).toBe('node-1');
       expect(enqueuedItem.chapterNumber).toBe(1);
     }
+    expect(enqueueOptions).toMatchObject({ delaySeconds: 60 });
   });
 
   it('does not create agent run record when lock acquisition fails', async () => {
