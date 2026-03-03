@@ -1,0 +1,209 @@
+import type { APIGatewayProxyHandler, APIGatewayProxyResult } from 'aws-lambda';
+import { createHmac, timingSafeEqual, randomUUID } from 'node:crypto';
+import { load as yamlLoad } from 'js-yaml';
+import { validateProjectConfig, enqueue } from '@auto-graph/core';
+import { success, accepted, badRequest, serverError } from '../shared/responses.js';
+
+function verifySignature(rawBody: string, signatureHeader: string, secret: string): boolean {
+  const expected = `sha256=${createHmac('sha256', secret).update(rawBody).digest('hex')}`;
+  const expectedBuf = Buffer.from(expected);
+  const receivedBuf = Buffer.from(signatureHeader);
+  if (expectedBuf.length !== receivedBuf.length) {
+    return false;
+  }
+  return timingSafeEqual(expectedBuf, receivedBuf);
+}
+
+type GitHubLabel = { name: string };
+
+function extractLabel(labels: GitHubLabel[], prefix: string): string | undefined {
+  const label = labels.find((l) => l.name.startsWith(`${prefix}:`));
+  return label?.name.slice(prefix.length + 1);
+}
+
+interface IssuePayload {
+  action: string;
+  issue: {
+    number: number;
+    body: string | null;
+    labels: GitHubLabel[];
+  };
+}
+
+interface PullRequestReviewPayload {
+  action: string;
+  review: {
+    state: string;
+    body: string | null;
+  };
+  pull_request: {
+    number: number;
+    labels: GitHubLabel[];
+  };
+}
+
+interface PullRequestPayload {
+  action: string;
+  pull_request: {
+    number: number;
+    merged: boolean;
+    labels: GitHubLabel[];
+  };
+}
+
+async function handleIssueEvent(
+  payload: IssuePayload,
+  queueUrl: string,
+): Promise<APIGatewayProxyResult> {
+  if (payload.action !== 'opened') {
+    return success({});
+  }
+
+  const { issue } = payload;
+
+  if (!issue.labels.some((l) => l.name === 'kickoff')) {
+    return success({});
+  }
+
+  const issueBody = issue.body ?? '';
+
+  let yamlData: unknown;
+  try {
+    yamlData = yamlLoad(issueBody);
+  } catch {
+    return badRequest('Failed to parse issue body as YAML');
+  }
+
+  const projectId = randomUUID();
+
+  try {
+    validateProjectConfig({ ...(yamlData as Record<string, unknown>), projectId });
+  } catch (err) {
+    return badRequest(
+      `Invalid project config: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+
+  await enqueue(queueUrl, {
+    type: 'BOOTSTRAP_PROJECT',
+    projectId,
+    issueNumber: issue.number,
+    issueBody,
+  });
+
+  return accepted({});
+}
+
+async function handlePullRequestReviewEvent(
+  payload: PullRequestReviewPayload,
+  queueUrl: string,
+): Promise<APIGatewayProxyResult> {
+  if (payload.action !== 'submitted') {
+    return success({});
+  }
+
+  const { review, pull_request: pr } = payload;
+  const projectId = extractLabel(pr.labels, 'project');
+  const nodeId = extractLabel(pr.labels, 'chapter');
+
+  if (!projectId || !nodeId) {
+    return badRequest('Missing project or chapter labels on PR');
+  }
+
+  if (review.state === 'approved') {
+    await enqueue(queueUrl, {
+      type: 'MERGE_CHAPTER',
+      projectId,
+      nodeId,
+      prNumber: pr.number,
+    });
+    return success({});
+  }
+
+  if (review.state === 'changes_requested') {
+    const revisionLabel = pr.labels.find((l) => l.name.startsWith('revision:'));
+    const revisionRound = revisionLabel
+      ? (parseInt(revisionLabel.name.slice('revision:'.length), 10) || 1)
+      : 1;
+
+    await enqueue(queueUrl, {
+      type: 'REVISE_CHAPTER',
+      projectId,
+      nodeId,
+      prNumber: pr.number,
+      reviewComments: review.body ?? '',
+      revisionRound,
+    });
+    return success({});
+  }
+
+  return success({});
+}
+
+async function handlePullRequestEvent(
+  payload: PullRequestPayload,
+  queueUrl: string,
+): Promise<APIGatewayProxyResult> {
+  const { pull_request: pr } = payload;
+
+  if (payload.action === 'closed' && pr.merged) {
+    const projectId = extractLabel(pr.labels, 'project');
+    const nodeId = extractLabel(pr.labels, 'chapter');
+
+    if (!projectId || !nodeId) {
+      return badRequest('Missing project or chapter labels on PR');
+    }
+
+    await enqueue(queueUrl, {
+      type: 'CONTINUITY_CHECK',
+      projectId,
+      nodeId,
+    });
+  }
+
+  return success({});
+}
+
+export const handler: APIGatewayProxyHandler = async (event) => {
+  const rawBody = event.body ?? '';
+  const signature =
+    event.headers['X-Hub-Signature-256'] ?? event.headers['x-hub-signature-256'] ?? '';
+  const eventType =
+    event.headers['X-GitHub-Event'] ?? event.headers['x-github-event'] ?? '';
+
+  const webhookSecret = process.env['GITHUB_WEBHOOK_SECRET'] ?? '';
+  const queueUrl = process.env['SQS_QUEUE_URL'] ?? '';
+
+  if (!signature || !eventType) {
+    return badRequest('Missing required headers');
+  }
+
+  if (!webhookSecret || !queueUrl) {
+    return serverError('Server misconfigured');
+  }
+
+  if (!verifySignature(rawBody, signature, webhookSecret)) {
+    return badRequest('Invalid signature');
+  }
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(rawBody);
+  } catch {
+    return badRequest('Invalid JSON payload');
+  }
+
+  if (eventType === 'issues') {
+    return handleIssueEvent(payload as IssuePayload, queueUrl);
+  }
+
+  if (eventType === 'pull_request_review') {
+    return handlePullRequestReviewEvent(payload as PullRequestReviewPayload, queueUrl);
+  }
+
+  if (eventType === 'pull_request') {
+    return handlePullRequestEvent(payload as PullRequestPayload, queueUrl);
+  }
+
+  return success({});
+};
