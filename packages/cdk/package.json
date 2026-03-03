@@ -12,9 +12,12 @@
   },
   "scripts": {
     "build": "tsc --build",
-    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "cdk": "cdk"
   },
   "dependencies": {
-    "@auto-graph/core": "workspace:*"
+    "@auto-graph/core": "workspace:*",
+    "aws-cdk-lib": "^2.100.0",
+    "constructs": "^10.0.0"
   }
 }
