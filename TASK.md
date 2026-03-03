@@ -1,50 +1,79 @@
-# Implement review-chapter Lambda handler
+# Implement integration tests for the full pipeline
 
-> **GitHub Issue:** #20 — Any pull request for this task MUST reference `Closes #20` in the PR body.
+> **GitHub Issue:** #28 — Any pull request for this task MUST reference `Closes #28` in the PR body.
 
 ---
-platform_task_id: lambda-review-chapter
+platform_task_id: end-to-end-tests
 depends_on:
-  - lambda-shared-infra
-  - core-dynamodb
-  - core-github
-  - core-prompts
-  - core-queue
+  - lambda-webhook-handler
+  - lambda-bootstrap-project
+  - lambda-bootstrap-repo
+  - lambda-generate-outline
+  - lambda-plan-chapters
+  - lambda-create-issues
+  - lambda-trigger-chapter
+  - lambda-reconcile
+  - lambda-review-chapter
+  - lambda-revise-chapter
+  - lambda-merge-chapter
+  - lambda-continuity-check
 ---
 
 ## Description
 
 ### What to build
-Create the `review-chapter` Lambda handler in `@auto-graph/lambdas` that processes `REVIEW_CHAPTER` work items. It launches the editor ECS task to perform editorial review of a chapter PR.
+Create a comprehensive integration test suite that validates the Auto-Graph pipeline end-to-end using mocked AWS services and GitHub API. These tests verify that the pipeline flows correctly from kickoff to manuscript completion.
 
 ### Requirements
-1. Receive `REVIEW_CHAPTER` work item via SQS with `projectId`, `nodeId`, `prNumber`
-2. Load the project record and task graph node from DynamoDB
-3. Fetch the chapter content from the PR using `GitHubClient.getPRDiff` and `getFileContent` on the PR branch
-4. Fetch the chapter outline, style config, and continuity state
-5. Build the editor system prompt using `buildEditorPrompt`
-6. Launch the `editor` ECS Fargate task (0.5 vCPU / 2 GB)
-7. Create an agent run record with workerType `editor`
-8. Update the task graph node status to `REVIEWING`
-9. Enqueue a `RECONCILE` work item
+1. **Pipeline flow test**: Simulate the full pipeline from webhook receipt through manuscript completion:
+   - Webhook receives kickoff issue → BOOTSTRAP_PROJECT enqueued
+   - bootstrap-project creates record → BOOTSTRAP_REPO enqueued
+   - bootstrap-repo creates repo → GENERATE_OUTLINE enqueued
+   - generate-outline launches ECS → reconcile detects completion → PLAN_CHAPTERS enqueued
+   - plan-chapters launches ECS → reconcile detects completion → CREATE_ISSUES enqueued
+   - create-issues creates GitHub issues → TRIGGER_CHAPTER enqueued for first batch
+   - trigger-chapter launches writer → reconcile detects completion → REVIEW_CHAPTER enqueued
+   - review-chapter launches editor → reconcile detects approval → MERGE_CHAPTER enqueued
+   - merge-chapter merges PR → CONTINUITY_CHECK enqueued
+   - continuity-check completes → TRIGGER_NEXT_CHAPTER enqueued
+   - trigger-next-chapter finds no more chapters → FINAL_REVIEW enqueued
+2. **Revision loop test**: Verify that editorial rejection triggers revision and re-review up to maxRevisionRounds
+3. **Word count gate test**: Verify that under/over word count chapters are rejected and re-triggered
+4. **Concurrency test**: Verify that trigger-next-chapter respects concurrencyLimit
+5. **Stalled run test**: Verify that reconcile-enqueuer picks up stalled agent runs
+6. **Continuity propagation test**: Verify that continuity state accumulates across chapters
+7. **Escalation test**: Verify that exceeding maxRevisionRounds escalates correctly
 
 ### Implementation details
-- Create `packages/lambdas/src/handlers/review-chapter.ts`
-- The editor task needs: chapter content, chapter outline, style guide, word count target, continuity state
-- The editor will add PR review comments and set the review verdict (APPROVE or REQUEST_CHANGES) via GitHub API
-- Use `GitHubClient.getFileContent` to get the chapter file from the PR's head branch
-- Word count target comes from the project config's per-chapter defaults
-- Environment variables: `DYNAMODB_TABLE_PREFIX`, `SQS_QUEUE_URL`, `ECS_CLUSTER_ARN`, `EDITOR_TASK_DEF_ARN`, `ECS_SUBNETS`, `ECS_SECURITY_GROUPS`, `GITHUB_TOKEN`, `ANTHROPIC_API_KEY`
-- Add unit tests with mocked dependencies
+- Create `packages/lambdas/src/__tests__/integration/` directory
+- Create `packages/lambdas/src/__tests__/integration/pipeline-flow.test.ts` for the full pipeline test
+- Create `packages/lambdas/src/__tests__/integration/revision-loop.test.ts`
+- Create `packages/lambdas/src/__tests__/integration/word-count-gate.test.ts`
+- Create `packages/lambdas/src/__tests__/integration/concurrency.test.ts`
+- Create `packages/lambdas/src/__tests__/integration/stalled-runs.test.ts`
+- Create `packages/lambdas/src/__tests__/integration/continuity.test.ts`
+- Create `packages/lambdas/src/__tests__/integration/helpers/` with:
+  - `mock-aws.ts`: Mock DynamoDB, SQS, ECS clients using `aws-sdk-client-mock`
+  - `mock-github.ts`: Mock Octokit responses
+  - `test-data.ts`: Sample project configs, chapter content, continuity states
+  - `pipeline-runner.ts`: A helper that simulates the SQS message flow by directly invoking handlers in sequence
+- Use `vitest` for test execution
+- The `pipeline-runner` helper should: maintain an in-memory queue, invoke the appropriate handler for each message, and track DynamoDB state in memory
+- Mock ECS task launches to immediately return success with predefined outputs
+- Mock GitHub API calls to return appropriate responses for repo creation, file content, PRs, and issues
+- Each test should verify the final state of DynamoDB records and the sequence of enqueued messages
+- Add `aws-sdk-client-mock` to dev dependencies
 
 ### Acceptance criteria
-- [ ] Chapter content is fetched from the PR branch
-- [ ] Editor prompt is built with chapter content, outline, style, and continuity context
-- [ ] Editor ECS task is launched with correct configuration
-- [ ] Agent run record is created with workerType editor
-- [ ] Task graph node status is updated to REVIEWING
-- [ ] RECONCILE work item is enqueued
-- [ ] Unit tests pass with mocked dependencies
+- [ ] Full pipeline flow test passes from kickoff to completion
+- [ ] Revision loop test verifies editor rejection triggers reviser and re-review
+- [ ] Word count gate test verifies rejection of non-compliant chapters
+- [ ] Concurrency test verifies trigger-next-chapter respects limits
+- [ ] Stalled run test verifies reconcile-enqueuer detects and re-enqueues stalled runs
+- [ ] Continuity propagation test verifies state accumulates across chapters
+- [ ] Escalation test verifies max revision round handling
+- [ ] All tests use mocked AWS and GitHub services (no real API calls)
+- [ ] Tests can run in CI without AWS credentials
 
 ## Tech Stack
 
@@ -63,20 +92,34 @@ Create the `review-chapter` Lambda handler in `@auto-graph/lambdas` that process
 ## Dependencies
 
 This task depends on:
-- **`lambda-shared-infra`** — Implement shared Lambda infrastructure: middleware, ECS launcher, error handling
+- **`lambda-webhook-handler`** — Implement GitHub webhook handler Lambda
   > ### What to build
-- **`core-dynamodb`** — Implement DynamoDB data access services for five tables
+- **`lambda-bootstrap-project`** — Implement bootstrap-project Lambda handler
   > ### What to build
-- **`core-github`** — Implement Octokit wrapper for GitHub operations
+- **`lambda-bootstrap-repo`** — Implement bootstrap-repo Lambda handler
   > ### What to build
-- **`core-prompts`** — Implement system prompt templates for all six agent types
+- **`lambda-generate-outline`** — Implement generate-outline Lambda handler
   > ### What to build
-- **`core-queue`** — Implement SQS work-item type definitions and enqueue helper
+- **`lambda-plan-chapters`** — Implement plan-chapters Lambda handler
+  > ### What to build
+- **`lambda-create-issues`** — Implement create-issues Lambda handler
+  > ### What to build
+- **`lambda-trigger-chapter`** — Implement trigger-chapter and trigger-next-chapter Lambda handlers
+  > ### What to build
+- **`lambda-reconcile`** — Implement reconcile and reconcile-enqueuer Lambda handlers
+  > ### What to build
+- **`lambda-review-chapter`** — Implement review-chapter Lambda handler
+  > ### What to build
+- **`lambda-revise-chapter`** — Implement revise-chapter Lambda handler
+  > ### What to build
+- **`lambda-merge-chapter`** — Implement merge-chapter Lambda handler
+  > ### What to build
+- **`lambda-continuity-check`** — Implement continuity-check Lambda handler
   > ### What to build
 
 ## Implementation Plan
 
-This is task 19 of 27 in execution order:
+This is task 27 of 27 in execution order:
 
 1. Initialize TypeScript monorepo with pnpm workspaces
 2. Implement Zod-validated configuration module
@@ -96,7 +139,7 @@ This is task 19 of 27 in execution order:
 16. Implement create-issues Lambda handler
 17. Implement trigger-chapter and trigger-next-chapter Lambda handlers
 18. Implement reconcile and reconcile-enqueuer Lambda handlers
-19. **Implement review-chapter Lambda handler** (this task)
+19. Implement review-chapter Lambda handler
 20. Implement revise-chapter Lambda handler
 21. Implement merge-chapter Lambda handler
 22. Implement continuity-check Lambda handler
@@ -104,7 +147,7 @@ This is task 19 of 27 in execution order:
 24. Implement CDK foundation stack: VPC, DynamoDB, SQS, ECR
 25. Implement CDK constructs for Lambda functions, ECS tasks, and API Gateway
 26. Implement CDK constructs for Step Functions, EventBridge, and CloudWatch alarms
-27. Implement integration tests for the full pipeline
+27. **Implement integration tests for the full pipeline** (this task)
 
 ## Reference Documentation
 
@@ -113,10 +156,10 @@ This is task 19 of 27 in execution order:
 
 ## Risk Level
 
-**Medium**
+**High**
 
 ---
-<!-- platform_task_id: lambda-review-chapter -->
+<!-- platform_task_id: end-to-end-tests -->
 
 ---
 
@@ -133,9 +176,9 @@ Once you have implemented all changes:
 3. Push the branch: `git push -u origin $BRANCH_NAME`
 4. Create a pull request using the gh CLI:
    ```
-   gh pr create --title "feat: <concise summary>" --body "Closes #20
+   gh pr create --title "feat: <concise summary>" --body "Closes #28
 
 <detailed description of what was changed and why>"
    ```
 
-IMPORTANT: The PR body MUST include "Closes #20" on its own line to link it to the issue.
+IMPORTANT: The PR body MUST include "Closes #28" on its own line to link it to the issue.
