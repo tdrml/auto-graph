@@ -1,4 +1,5 @@
 import { ECSClient, RunTaskCommand, DescribeTasksCommand } from '@aws-sdk/client-ecs';
+import { SFNClient, StartExecutionCommand } from '@aws-sdk/client-sfn';
 import type { EnvironmentConfig } from '@auto-graph/core';
 
 export interface LaunchECSTaskParams {
@@ -7,6 +8,11 @@ export interface LaunchECSTaskParams {
   environment: Record<string, string>;
   config: EnvironmentConfig;
   ecsClient?: ECSClient;
+  /** If provided along with runId and projectId, starts a Step Functions execution. */
+  stateMachineArn?: string;
+  runId?: string;
+  projectId?: string;
+  sfnClient?: SFNClient;
 }
 
 export interface ECSTaskStatus {
@@ -53,7 +59,28 @@ export async function launchECSTask(params: LaunchECSTaskParams): Promise<string
     throw new Error(`ECS RunTask did not return a task ARN. Failures: ${failures}`);
   }
 
-  return task.taskArn;
+  const taskArn = task.taskArn;
+
+  if (
+    params.stateMachineArn !== undefined &&
+    params.runId !== undefined &&
+    params.projectId !== undefined
+  ) {
+    const sfn = params.sfnClient ?? new SFNClient({ region: config.AWS_REGION });
+    await sfn.send(
+      new StartExecutionCommand({
+        stateMachineArn: params.stateMachineArn,
+        name: params.runId,
+        input: JSON.stringify({
+          runId: params.runId,
+          taskArn,
+          projectId: params.projectId,
+        }),
+      }),
+    );
+  }
+
+  return taskArn;
 }
 
 export async function getECSTaskStatus(

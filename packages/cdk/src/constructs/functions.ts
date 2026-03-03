@@ -59,9 +59,21 @@ function toPascalCase(str: string): string {
     .join('');
 }
 
+// Handlers that launch ECS tasks — receive STATE_MACHINE_ARN env var
+const ECS_LAUNCHING_HANDLERS = new Set([
+  'generate-outline',
+  'plan-chapters',
+  'trigger-chapter',
+  'review-chapter',
+  'revise-chapter',
+  'continuity-check',
+]);
+
 export class AutoGraphFunctions extends Construct {
   public readonly webhookHandler: NodejsFunction;
   public readonly reconcileEnqueuer: NodejsFunction;
+  public readonly reconcileFn: NodejsFunction;
+  private readonly ecsLaunchingFunctions: NodejsFunction[] = [];
 
   constructor(scope: Construct, id: string, props: FunctionsProps) {
     super(scope, id);
@@ -138,6 +150,7 @@ export class AutoGraphFunctions extends Construct {
 
     // Create SQS-triggered handlers
     const sqsFunctions: NodejsFunction[] = [];
+    let reconcileFn: NodejsFunction | undefined;
     for (const config of SQS_HANDLERS) {
       const fn = new NodejsFunction(this, `${toPascalCase(config.name)}Fn`, {
         entry: path.join(handlersDir, `${config.name}.ts`),
@@ -156,8 +169,21 @@ export class AutoGraphFunctions extends Construct {
         }),
       );
 
+      if (config.name === 'reconcile') {
+        reconcileFn = fn;
+      }
+
+      if (ECS_LAUNCHING_HANDLERS.has(config.name)) {
+        this.ecsLaunchingFunctions.push(fn);
+      }
+
       sqsFunctions.push(fn);
     }
+
+    if (reconcileFn === undefined) {
+      throw new Error('reconcile function was not created');
+    }
+    this.reconcileFn = reconcileFn;
 
     // Grant permissions to all Lambda functions
     const allFunctions: lambda.IFunction[] = [
@@ -170,6 +196,23 @@ export class AutoGraphFunctions extends Construct {
       this.grantPermissions(fn, database, queues, compute);
       githubTokenSecret.grantRead(fn);
       anthropicApiKeySecret.grantRead(fn);
+    }
+  }
+
+  /**
+   * Sets the STATE_MACHINE_ARN environment variable on all Lambda functions that
+   * launch ECS tasks, enabling them to start Step Functions executions.
+   * Also grants the necessary states:StartExecution permission.
+   */
+  public setStateMachineArn(arn: string): void {
+    for (const fn of this.ecsLaunchingFunctions) {
+      fn.addEnvironment('STATE_MACHINE_ARN', arn);
+      fn.addToRolePolicy(
+        new iam.PolicyStatement({
+          actions: ['states:StartExecution'],
+          resources: [arn],
+        }),
+      );
     }
   }
 

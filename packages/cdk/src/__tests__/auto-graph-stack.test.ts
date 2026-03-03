@@ -284,6 +284,100 @@ describe('AutoGraphStack', () => {
     });
   });
 
+  describe('Step Functions', () => {
+    it('creates exactly 1 state machine', () => {
+      template.resourceCountIs('AWS::StepFunctions::StateMachine', 1);
+    });
+
+    it('names the state machine with the prefix', () => {
+      template.hasResourceProperties('AWS::StepFunctions::StateMachine', {
+        StateMachineName: 'test-ecs-poller',
+      });
+    });
+
+    it('state machine definition includes Wait, LambdaInvoke, and Choice states', () => {
+      template.hasResourceProperties('AWS::StepFunctions::StateMachine', {
+        DefinitionString: Match.serializedJson(
+          Match.objectLike({
+            States: Match.objectLike({
+              WaitBeforeCheck: Match.objectLike({ Type: 'Wait', Seconds: 30 }),
+              InvokeReconcile: Match.objectLike({ Type: 'Task' }),
+              CheckTaskStatus: Match.objectLike({ Type: 'Choice' }),
+              TaskSucceeded: Match.objectLike({ Type: 'Succeed' }),
+              TaskFailed: Match.objectLike({ Type: 'Fail' }),
+            }),
+          }),
+        ),
+      });
+    });
+  });
+
+  describe('SNS', () => {
+    it('creates exactly 1 SNS topic for alerts', () => {
+      template.resourceCountIs('AWS::SNS::Topic', 1);
+    });
+
+    it('names the topic with the prefix', () => {
+      template.hasResourceProperties('AWS::SNS::Topic', {
+        TopicName: 'test-alerts',
+      });
+    });
+  });
+
+  describe('CloudWatch alarms', () => {
+    it('creates exactly 4 CloudWatch alarms', () => {
+      template.resourceCountIs('AWS::CloudWatch::Alarm', 4);
+    });
+
+    it('creates a DLQ alarm on ApproximateNumberOfMessagesVisible', () => {
+      template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+        AlarmName: 'test-dlq-messages',
+        MetricName: 'ApproximateNumberOfMessagesVisible',
+        Namespace: 'AWS/SQS',
+        Threshold: 0,
+        ComparisonOperator: 'GreaterThanThreshold',
+      });
+    });
+
+    it('creates a Lambda error rate alarm', () => {
+      template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+        AlarmName: 'test-lambda-error-rate',
+        Threshold: 5,
+      });
+    });
+
+    it('creates an ECS task failure alarm', () => {
+      template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+        AlarmName: 'test-ecs-task-failures',
+        Namespace: 'AutoGraph',
+        MetricName: 'ECSTaskFailures',
+        Threshold: 3,
+        ComparisonOperator: 'GreaterThanThreshold',
+      });
+    });
+
+    it('creates a Step Functions execution failure alarm', () => {
+      template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+        AlarmName: 'test-sfn-execution-failure',
+        Namespace: 'AWS/States',
+        Threshold: 0,
+        ComparisonOperator: 'GreaterThanThreshold',
+      });
+    });
+  });
+
+  describe('CloudWatch dashboard', () => {
+    it('creates exactly 1 dashboard', () => {
+      template.resourceCountIs('AWS::CloudWatch::Dashboard', 1);
+    });
+
+    it('names the dashboard with the prefix', () => {
+      template.hasResourceProperties('AWS::CloudWatch::Dashboard', {
+        DashboardName: 'test-operations',
+      });
+    });
+  });
+
   describe('API Gateway', () => {
     it('creates exactly 1 HTTP API', () => {
       template.resourceCountIs('AWS::ApiGatewayV2::Api', 1);

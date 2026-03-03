@@ -8,6 +8,8 @@ import { Secrets } from '../constructs/secrets.js';
 import { ComputeCluster } from '../constructs/compute.js';
 import { AutoGraphFunctions } from '../constructs/functions.js';
 import { AutoGraphApi } from '../constructs/api.js';
+import { Orchestration } from '../constructs/orchestration.js';
+import { Monitoring } from '../constructs/monitoring.js';
 
 export interface AutoGraphStackProps extends StackProps {
   prefix: string;
@@ -25,6 +27,8 @@ export class AutoGraphStack extends Stack {
   public readonly compute: ComputeCluster;
   public readonly functions: AutoGraphFunctions;
   public readonly api: AutoGraphApi;
+  public readonly orchestration: Orchestration;
+  public readonly monitoring: Monitoring;
 
   constructor(scope: Construct, id: string, props: AutoGraphStackProps) {
     super(scope, id, props);
@@ -65,6 +69,22 @@ export class AutoGraphStack extends Stack {
     this.api = new AutoGraphApi(this, 'Api', {
       prefix,
       webhookHandler: this.functions.webhookHandler,
+    });
+
+    this.orchestration = new Orchestration(this, 'Orchestration', {
+      prefix,
+      reconcileFn: this.functions.reconcileFn,
+    });
+
+    // Propagate the state machine ARN to all ECS-launching Lambda functions
+    this.functions.setStateMachineArn(this.orchestration.stateMachine.stateMachineArn);
+
+    this.monitoring = new Monitoring(this, 'Monitoring', {
+      prefix,
+      workDlq: this.queues.workDlq,
+      workQueue: this.queues.workQueue,
+      stateMachine: this.orchestration.stateMachine,
+      compute: this.compute,
     });
   }
 }
