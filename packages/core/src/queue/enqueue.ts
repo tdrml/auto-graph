@@ -4,6 +4,14 @@ import type { WorkItem } from './types.js';
 export interface EnqueueOptions {
   deduplicationId?: string;
   messageGroupId?: string;
+  /**
+   * Delay in seconds before the message becomes visible to consumers.
+   * NOTE: SQS FIFO queues do not support per-message DelaySeconds — this
+   * option only takes effect when the target queue is a standard (non-FIFO)
+   * queue. For FIFO-based delayed re-enqueue, use a separate standard queue
+   * or a visibility-timeout approach instead.
+   */
+  delaySeconds?: number;
 }
 
 function getProjectId(workItem: WorkItem): string | undefined {
@@ -32,6 +40,7 @@ export async function enqueue(
     MessageBody: JSON.stringify(workItem),
     MessageGroupId: messageGroupId,
     MessageDeduplicationId: deduplicationId,
+    ...(options?.delaySeconds !== undefined && { DelaySeconds: options.delaySeconds }),
   });
 
   await client.send(command);

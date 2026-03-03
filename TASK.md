@@ -1,53 +1,68 @@
-# Implement writing-domain utilities module
+# Implement trigger-chapter and trigger-next-chapter Lambda handlers
 
-> **GitHub Issue:** #8 — Any pull request for this task MUST reference `Closes #8` in the PR body.
+> **GitHub Issue:** #18 — Any pull request for this task MUST reference `Closes #18` in the PR body.
 
 ---
-platform_task_id: core-writing-utils
+platform_task_id: lambda-trigger-chapter
 depends_on:
-  - setup-monorepo
+  - lambda-shared-infra
+  - core-dynamodb
+  - core-github
+  - core-prompts
+  - core-queue
 ---
 
 ## Description
 
 ### What to build
-Create the `writing/` sub-module within `@auto-graph/core` that provides writing-domain utilities: continuity state tracking, word count validation, chapter markdown parsing, and style checking. These utilities are consumed by Lambda handlers and ECS workers throughout the pipeline.
+Create two Lambda handlers in `@auto-graph/lambdas`: `trigger-chapter` which launches a writer ECS task for a specific chapter, and `trigger-next-chapter` which finds the next batch of chapters with satisfied dependencies and enqueues them.
 
 ### Requirements
-1. **Continuity tracking**: Define a `ContinuityState` type with:
-   - `characters`: array of `{ name, aliases[], currentLocation, status (alive|dead|unknown), lastAppearanceChapter, relationships[] }`
-   - `timeline`: array of `{ chapterNumber, events[], timeOfDay?, dayNumber? }`
-   - `plotThreads`: array of `{ threadId, title, status (open|resolved|abandoned), introducedChapter, lastMentionedChapter, keyEvents[] }`
-   - `worldState`: `Record<string, string>` for arbitrary world-building facts
-2. **Continuity merging**: Provide `mergeContinuityState(existing: ContinuityState, update: Partial<ContinuityState>): ContinuityState` that merges an incremental update from a continuity-checker into the running state
-3. **Word count validation**: Provide `validateWordCount(text: string, target: { min: number, max: number }): { valid: boolean, wordCount: number, deviation: number }`. Count words by splitting on whitespace after stripping markdown formatting.
-4. **Chapter markdown parsing**: Provide `parseChapterMarkdown(content: string): { title: string, chapterNumber: number, sections: string[], wordCount: number, rawContent: string }`. Expect chapters as markdown with a level-1 heading like `# Chapter 1: Title Here`
-5. **Chapter file path helper**: Provide `getChapterFilePath(chapterNumber: number): string` returning `manuscript/chapter-{NN}.md` (zero-padded two digits)
-6. **Style checking**: Provide `checkStyleConsistency(text: string, expectedStyle: { tense: string, pov: string }): { issues: StyleIssue[] }` where `StyleIssue` is `{ type: 'tense-shift' | 'pov-shift' | 'passive-voice-excess', description: string, excerpt: string }`. This can use simple heuristics (regex-based pattern matching for common tense/POV indicators) — it does not need to be comprehensive since the AI editor does the real review.
-7. **Manuscript assembly**: Provide `assembleManuscript(chapters: { chapterNumber: number, content: string }[]): string` that concatenates chapters in order with page breaks (`\n\n---\n\n`) between them
+**trigger-chapter:**
+1. Receive `TRIGGER_CHAPTER` work item via SQS with `projectId`, `nodeId`, `chapterNumber`
+2. Load the project record, task graph, and the node's details from DynamoDB
+3. Gather context for the writer:
+   - Fetch the chapter outline from `outline/master-outline.md` (or the specific chapter section)
+   - Fetch the character bible and world bible from the repo
+   - Load the continuity state from the previous chapter's node (if any)
+   - Fetch a summary of the previous chapter's content from the repo (if it exists)
+4. Build the writer system prompt using `buildWriterPrompt`
+5. Acquire a repo lock using `RepoLockService.acquire` (only one writer should push to the repo at a time)
+6. Launch the `writer` ECS Fargate task (1 vCPU / 4 GB)
+7. Create an agent run record with workerType `writer`
+8. Update the task graph node status to `WRITING`
+9. Enqueue a `RECONCILE` work item
+
+**trigger-next-chapter:**
+1. Receive `TRIGGER_NEXT_CHAPTER` work item via SQS
+2. Load the latest task graph from DynamoDB
+3. Call `TaskGraphService.getReadyNodes` to find chapters with all dependencies MERGED
+4. Filter out nodes already in WRITING, REVIEWING, or REVISING status
+5. Respect `concurrencyLimit` — only trigger enough chapters to fill available slots
+6. Count currently active chapters (WRITING + REVIEWING + REVISING)
+7. For each new chapter to trigger, enqueue a `TRIGGER_CHAPTER` work item
+8. If no chapters are ready AND no chapters are active, all chapters are complete — enqueue `FINAL_REVIEW`
 
 ### Implementation details
-- Create `packages/core/src/writing/index.ts` (barrel export)
-- Create `packages/core/src/writing/types.ts` for `ContinuityState`, `StyleIssue`, and related types
-- Create `packages/core/src/writing/continuity.ts` for continuity state types and `mergeContinuityState`
-- Create `packages/core/src/writing/word-count.ts` for `validateWordCount`
-- Create `packages/core/src/writing/markdown.ts` for `parseChapterMarkdown` and `assembleManuscript`
-- Create `packages/core/src/writing/style.ts` for `checkStyleConsistency`
-- Create `packages/core/src/writing/paths.ts` for `getChapterFilePath`
-- Word count: strip markdown syntax (headings, bold, italic, links, images) before counting
-- Chapter number zero-padding: `String(num).padStart(2, '0')`
-- Style checker heuristics: look for past-tense verbs (common -ed endings) vs present-tense indicators, first-person pronouns (I, me, my) vs third-person (he, she, they), excessive passive voice patterns (was/were + past participle)
-- Add unit tests for all functions with sample markdown content
+- Create `packages/lambdas/src/handlers/trigger-chapter.ts`
+- Create `packages/lambdas/src/handlers/trigger-next-chapter.ts`
+- Use `GitHubClient.getFileContent` to fetch outline and bible files
+- Use `RepoLockService` for write locking (the lock is released by the reconcile handler after the ECS task completes)
+- If lock acquisition fails, re-enqueue the TRIGGER_CHAPTER with a 60-second delay (SQS delay seconds)
+- The writer ECS task creates a branch `chapter-{NN}`, writes the chapter file, and creates a PR
+- Environment variables: same as generate-outline plus `WRITER_TASK_DEF_ARN`
+- Add unit tests for both handlers with mocked dependencies
 
 ### Acceptance criteria
-- [ ] `ContinuityState` type is defined with all specified fields
-- [ ] `mergeContinuityState` correctly merges character updates, new timeline events, and plot thread changes
-- [ ] `validateWordCount` accurately counts words and returns deviation from target
-- [ ] `parseChapterMarkdown` extracts title, chapter number, and sections from well-formed chapter markdown
-- [ ] `getChapterFilePath(3)` returns `manuscript/chapter-03.md`
-- [ ] `checkStyleConsistency` identifies basic tense shifts and POV shifts
-- [ ] `assembleManuscript` concatenates chapters in correct order with separators
-- [ ] Unit tests pass for all utility functions
+- [ ] trigger-chapter loads context from DynamoDB and GitHub
+- [ ] trigger-chapter acquires repo lock before launching writer task
+- [ ] trigger-chapter handles lock contention by re-enqueuing with delay
+- [ ] Writer ECS task is launched with correct environment and prompt
+- [ ] Node status is updated to WRITING
+- [ ] trigger-next-chapter finds ready nodes with all dependencies MERGED
+- [ ] trigger-next-chapter respects concurrency limit
+- [ ] trigger-next-chapter detects completion and enqueues FINAL_REVIEW
+- [ ] Unit tests pass for both handlers
 
 ## Tech Stack
 
@@ -66,12 +81,20 @@ Create the `writing/` sub-module within `@auto-graph/core` that provides writing
 ## Dependencies
 
 This task depends on:
-- **`setup-monorepo`** — Initialize TypeScript monorepo with pnpm workspaces
+- **`lambda-shared-infra`** — Implement shared Lambda infrastructure: middleware, ECS launcher, error handling
+  > ### What to build
+- **`core-dynamodb`** — Implement DynamoDB data access services for five tables
+  > ### What to build
+- **`core-github`** — Implement Octokit wrapper for GitHub operations
+  > ### What to build
+- **`core-prompts`** — Implement system prompt templates for all six agent types
+  > ### What to build
+- **`core-queue`** — Implement SQS work-item type definitions and enqueue helper
   > ### What to build
 
 ## Implementation Plan
 
-This is task 7 of 27 in execution order:
+This is task 17 of 27 in execution order:
 
 1. Initialize TypeScript monorepo with pnpm workspaces
 2. Implement Zod-validated configuration module
@@ -79,7 +102,7 @@ This is task 7 of 27 in execution order:
 4. Implement DynamoDB data access services for five tables
 5. Implement Octokit wrapper for GitHub operations
 6. Implement SQS work-item type definitions and enqueue helper
-7. **Implement writing-domain utilities module** (this task)
+7. Implement writing-domain utilities module
 8. Implement system prompt templates for all six agent types
 9. Implement merge readiness evaluation against editorial criteria
 10. Implement shared Lambda infrastructure: middleware, ECS launcher, error handling
@@ -89,7 +112,7 @@ This is task 7 of 27 in execution order:
 14. Implement generate-outline Lambda handler
 15. Implement plan-chapters Lambda handler
 16. Implement create-issues Lambda handler
-17. Implement trigger-chapter and trigger-next-chapter Lambda handlers
+17. **Implement trigger-chapter and trigger-next-chapter Lambda handlers** (this task)
 18. Implement reconcile and reconcile-enqueuer Lambda handlers
 19. Implement review-chapter Lambda handler
 20. Implement revise-chapter Lambda handler
@@ -108,10 +131,10 @@ This is task 7 of 27 in execution order:
 
 ## Risk Level
 
-**Medium**
+**High**
 
 ---
-<!-- platform_task_id: core-writing-utils -->
+<!-- platform_task_id: lambda-trigger-chapter -->
 
 ---
 
@@ -128,9 +151,9 @@ Once you have implemented all changes:
 3. Push the branch: `git push -u origin $BRANCH_NAME`
 4. Create a pull request using the gh CLI:
    ```
-   gh pr create --title "feat: <concise summary>" --body "Closes #8
+   gh pr create --title "feat: <concise summary>" --body "Closes #18
 
 <detailed description of what was changed and why>"
    ```
 
-IMPORTANT: The PR body MUST include "Closes #8" on its own line to link it to the issue.
+IMPORTANT: The PR body MUST include "Closes #18" on its own line to link it to the issue.
