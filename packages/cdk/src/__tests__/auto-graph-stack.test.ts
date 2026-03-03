@@ -7,7 +7,12 @@ describe('AutoGraphStack', () => {
   let template: Template;
 
   beforeAll(() => {
-    const app = new App();
+    const app = new App({
+      context: {
+        // Disable Lambda bundling in tests — we verify template structure, not bundled code
+        'aws:cdk:bundling-stacks': [],
+      },
+    });
     const stack = new AutoGraphStack(app, 'TestStack', { prefix: 'test' });
     template = Template.fromStack(stack);
   });
@@ -152,6 +157,155 @@ describe('AutoGraphStack', () => {
             }),
           ),
         },
+      });
+    });
+  });
+
+  describe('ECS Cluster', () => {
+    it('creates exactly 1 ECS cluster', () => {
+      template.resourceCountIs('AWS::ECS::Cluster', 1);
+    });
+
+    it('creates the cluster with Fargate capacity providers enabled', () => {
+      template.hasResourceProperties('AWS::ECS::ClusterCapacityProviderAssociations', {
+        CapacityProviders: Match.arrayWith(['FARGATE', 'FARGATE_SPOT']),
+      });
+    });
+
+    it('names the cluster with the prefix', () => {
+      template.hasResourceProperties('AWS::ECS::Cluster', {
+        ClusterName: 'test-cluster',
+      });
+    });
+  });
+
+  describe('ECS Task Definitions', () => {
+    it('creates exactly 6 Fargate task definitions', () => {
+      template.resourceCountIs('AWS::ECS::TaskDefinition', 6);
+    });
+
+    it('creates outliner task def with 1 vCPU / 4 GB', () => {
+      template.hasResourceProperties('AWS::ECS::TaskDefinition', {
+        Family: 'test-outliner',
+        Cpu: '1024',
+        Memory: '4096',
+        RequiresCompatibilities: ['FARGATE'],
+        NetworkMode: 'awsvpc',
+      });
+    });
+
+    it('creates planner task def with 0.5 vCPU / 2 GB', () => {
+      template.hasResourceProperties('AWS::ECS::TaskDefinition', {
+        Family: 'test-planner',
+        Cpu: '512',
+        Memory: '2048',
+        RequiresCompatibilities: ['FARGATE'],
+      });
+    });
+
+    it('creates writer task def with 1 vCPU / 4 GB', () => {
+      template.hasResourceProperties('AWS::ECS::TaskDefinition', {
+        Family: 'test-writer',
+        Cpu: '1024',
+        Memory: '4096',
+        RequiresCompatibilities: ['FARGATE'],
+      });
+    });
+
+    it('creates editor task def with 0.5 vCPU / 2 GB', () => {
+      template.hasResourceProperties('AWS::ECS::TaskDefinition', {
+        Family: 'test-editor',
+        Cpu: '512',
+        Memory: '2048',
+        RequiresCompatibilities: ['FARGATE'],
+      });
+    });
+
+    it('creates reviser task def with 1 vCPU / 4 GB', () => {
+      template.hasResourceProperties('AWS::ECS::TaskDefinition', {
+        Family: 'test-reviser',
+        Cpu: '1024',
+        Memory: '4096',
+        RequiresCompatibilities: ['FARGATE'],
+      });
+    });
+
+    it('creates continuity-checker task def with 0.5 vCPU / 2 GB', () => {
+      template.hasResourceProperties('AWS::ECS::TaskDefinition', {
+        Family: 'test-continuity-checker',
+        Cpu: '512',
+        Memory: '2048',
+        RequiresCompatibilities: ['FARGATE'],
+      });
+    });
+  });
+
+  describe('Lambda functions', () => {
+    it('creates 14 Lambda functions', () => {
+      template.resourceCountIs('AWS::Lambda::Function', 14);
+    });
+
+    it('webhook-handler has correct runtime and memory', () => {
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        Runtime: 'nodejs20.x',
+        MemorySize: 256,
+        Timeout: 60,
+        Handler: 'index.handler',
+      });
+    });
+
+    it('reconcile function has 120 second timeout', () => {
+      // reconcile function has a longer timeout than the others
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        Runtime: 'nodejs20.x',
+        MemorySize: 256,
+        Timeout: 120,
+      });
+    });
+
+    it('creates 12 SQS event source mappings', () => {
+      template.resourceCountIs('AWS::Lambda::EventSourceMapping', 12);
+    });
+
+    it('SQS event sources use batch size 1', () => {
+      template.hasResourceProperties('AWS::Lambda::EventSourceMapping', {
+        BatchSize: 1,
+        FunctionResponseTypes: ['ReportBatchItemFailures'],
+      });
+    });
+  });
+
+  describe('EventBridge schedule', () => {
+    it('creates an EventBridge rule for reconcile-enqueuer', () => {
+      template.hasResourceProperties('AWS::Events::Rule', {
+        ScheduleExpression: 'rate(5 minutes)',
+        State: 'ENABLED',
+      });
+    });
+  });
+
+  describe('API Gateway', () => {
+    it('creates exactly 1 HTTP API', () => {
+      template.resourceCountIs('AWS::ApiGatewayV2::Api', 1);
+    });
+
+    it('names the API with the prefix', () => {
+      template.hasResourceProperties('AWS::ApiGatewayV2::Api', {
+        Name: 'test-webhook-api',
+        ProtocolType: 'HTTP',
+      });
+    });
+
+    it('creates a POST /webhook route', () => {
+      template.hasResourceProperties('AWS::ApiGatewayV2::Route', {
+        RouteKey: 'POST /webhook',
+      });
+    });
+
+    it('creates a Lambda integration for the webhook route', () => {
+      template.hasResourceProperties('AWS::ApiGatewayV2::Integration', {
+        IntegrationType: 'AWS_PROXY',
+        PayloadFormatVersion: '2.0',
       });
     });
   });
