@@ -1,9 +1,9 @@
-# Implement trigger-chapter and trigger-next-chapter Lambda handlers
+# Implement review-chapter Lambda handler
 
-> **GitHub Issue:** #18 — Any pull request for this task MUST reference `Closes #18` in the PR body.
+> **GitHub Issue:** #20 — Any pull request for this task MUST reference `Closes #20` in the PR body.
 
 ---
-platform_task_id: lambda-trigger-chapter
+platform_task_id: lambda-review-chapter
 depends_on:
   - lambda-shared-infra
   - core-dynamodb
@@ -15,54 +15,36 @@ depends_on:
 ## Description
 
 ### What to build
-Create two Lambda handlers in `@auto-graph/lambdas`: `trigger-chapter` which launches a writer ECS task for a specific chapter, and `trigger-next-chapter` which finds the next batch of chapters with satisfied dependencies and enqueues them.
+Create the `review-chapter` Lambda handler in `@auto-graph/lambdas` that processes `REVIEW_CHAPTER` work items. It launches the editor ECS task to perform editorial review of a chapter PR.
 
 ### Requirements
-**trigger-chapter:**
-1. Receive `TRIGGER_CHAPTER` work item via SQS with `projectId`, `nodeId`, `chapterNumber`
-2. Load the project record, task graph, and the node's details from DynamoDB
-3. Gather context for the writer:
-   - Fetch the chapter outline from `outline/master-outline.md` (or the specific chapter section)
-   - Fetch the character bible and world bible from the repo
-   - Load the continuity state from the previous chapter's node (if any)
-   - Fetch a summary of the previous chapter's content from the repo (if it exists)
-4. Build the writer system prompt using `buildWriterPrompt`
-5. Acquire a repo lock using `RepoLockService.acquire` (only one writer should push to the repo at a time)
-6. Launch the `writer` ECS Fargate task (1 vCPU / 4 GB)
-7. Create an agent run record with workerType `writer`
-8. Update the task graph node status to `WRITING`
+1. Receive `REVIEW_CHAPTER` work item via SQS with `projectId`, `nodeId`, `prNumber`
+2. Load the project record and task graph node from DynamoDB
+3. Fetch the chapter content from the PR using `GitHubClient.getPRDiff` and `getFileContent` on the PR branch
+4. Fetch the chapter outline, style config, and continuity state
+5. Build the editor system prompt using `buildEditorPrompt`
+6. Launch the `editor` ECS Fargate task (0.5 vCPU / 2 GB)
+7. Create an agent run record with workerType `editor`
+8. Update the task graph node status to `REVIEWING`
 9. Enqueue a `RECONCILE` work item
 
-**trigger-next-chapter:**
-1. Receive `TRIGGER_NEXT_CHAPTER` work item via SQS
-2. Load the latest task graph from DynamoDB
-3. Call `TaskGraphService.getReadyNodes` to find chapters with all dependencies MERGED
-4. Filter out nodes already in WRITING, REVIEWING, or REVISING status
-5. Respect `concurrencyLimit` — only trigger enough chapters to fill available slots
-6. Count currently active chapters (WRITING + REVIEWING + REVISING)
-7. For each new chapter to trigger, enqueue a `TRIGGER_CHAPTER` work item
-8. If no chapters are ready AND no chapters are active, all chapters are complete — enqueue `FINAL_REVIEW`
-
 ### Implementation details
-- Create `packages/lambdas/src/handlers/trigger-chapter.ts`
-- Create `packages/lambdas/src/handlers/trigger-next-chapter.ts`
-- Use `GitHubClient.getFileContent` to fetch outline and bible files
-- Use `RepoLockService` for write locking (the lock is released by the reconcile handler after the ECS task completes)
-- If lock acquisition fails, re-enqueue the TRIGGER_CHAPTER with a 60-second delay (SQS delay seconds)
-- The writer ECS task creates a branch `chapter-{NN}`, writes the chapter file, and creates a PR
-- Environment variables: same as generate-outline plus `WRITER_TASK_DEF_ARN`
-- Add unit tests for both handlers with mocked dependencies
+- Create `packages/lambdas/src/handlers/review-chapter.ts`
+- The editor task needs: chapter content, chapter outline, style guide, word count target, continuity state
+- The editor will add PR review comments and set the review verdict (APPROVE or REQUEST_CHANGES) via GitHub API
+- Use `GitHubClient.getFileContent` to get the chapter file from the PR's head branch
+- Word count target comes from the project config's per-chapter defaults
+- Environment variables: `DYNAMODB_TABLE_PREFIX`, `SQS_QUEUE_URL`, `ECS_CLUSTER_ARN`, `EDITOR_TASK_DEF_ARN`, `ECS_SUBNETS`, `ECS_SECURITY_GROUPS`, `GITHUB_TOKEN`, `ANTHROPIC_API_KEY`
+- Add unit tests with mocked dependencies
 
 ### Acceptance criteria
-- [ ] trigger-chapter loads context from DynamoDB and GitHub
-- [ ] trigger-chapter acquires repo lock before launching writer task
-- [ ] trigger-chapter handles lock contention by re-enqueuing with delay
-- [ ] Writer ECS task is launched with correct environment and prompt
-- [ ] Node status is updated to WRITING
-- [ ] trigger-next-chapter finds ready nodes with all dependencies MERGED
-- [ ] trigger-next-chapter respects concurrency limit
-- [ ] trigger-next-chapter detects completion and enqueues FINAL_REVIEW
-- [ ] Unit tests pass for both handlers
+- [ ] Chapter content is fetched from the PR branch
+- [ ] Editor prompt is built with chapter content, outline, style, and continuity context
+- [ ] Editor ECS task is launched with correct configuration
+- [ ] Agent run record is created with workerType editor
+- [ ] Task graph node status is updated to REVIEWING
+- [ ] RECONCILE work item is enqueued
+- [ ] Unit tests pass with mocked dependencies
 
 ## Tech Stack
 
@@ -94,7 +76,7 @@ This task depends on:
 
 ## Implementation Plan
 
-This is task 17 of 27 in execution order:
+This is task 19 of 27 in execution order:
 
 1. Initialize TypeScript monorepo with pnpm workspaces
 2. Implement Zod-validated configuration module
@@ -112,9 +94,9 @@ This is task 17 of 27 in execution order:
 14. Implement generate-outline Lambda handler
 15. Implement plan-chapters Lambda handler
 16. Implement create-issues Lambda handler
-17. **Implement trigger-chapter and trigger-next-chapter Lambda handlers** (this task)
+17. Implement trigger-chapter and trigger-next-chapter Lambda handlers
 18. Implement reconcile and reconcile-enqueuer Lambda handlers
-19. Implement review-chapter Lambda handler
+19. **Implement review-chapter Lambda handler** (this task)
 20. Implement revise-chapter Lambda handler
 21. Implement merge-chapter Lambda handler
 22. Implement continuity-check Lambda handler
@@ -131,10 +113,10 @@ This is task 17 of 27 in execution order:
 
 ## Risk Level
 
-**High**
+**Medium**
 
 ---
-<!-- platform_task_id: lambda-trigger-chapter -->
+<!-- platform_task_id: lambda-review-chapter -->
 
 ---
 
@@ -151,9 +133,9 @@ Once you have implemented all changes:
 3. Push the branch: `git push -u origin $BRANCH_NAME`
 4. Create a pull request using the gh CLI:
    ```
-   gh pr create --title "feat: <concise summary>" --body "Closes #18
+   gh pr create --title "feat: <concise summary>" --body "Closes #20
 
 <detailed description of what was changed and why>"
    ```
 
-IMPORTANT: The PR body MUST include "Closes #18" on its own line to link it to the issue.
+IMPORTANT: The PR body MUST include "Closes #20" on its own line to link it to the issue.
