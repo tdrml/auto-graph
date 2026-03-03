@@ -4,6 +4,7 @@ import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import * as cw_actions from 'aws-cdk-lib/aws-cloudwatch-actions';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
+import type * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import type * as sfn from 'aws-cdk-lib/aws-stepfunctions';
 import type { ComputeCluster } from './compute.js';
 
@@ -13,6 +14,7 @@ export interface MonitoringProps {
   workQueue: sqs.Queue;
   stateMachine: sfn.StateMachine;
   compute: ComputeCluster;
+  projectsTable: dynamodb.ITable;
 }
 
 export class Monitoring extends Construct {
@@ -21,7 +23,7 @@ export class Monitoring extends Construct {
   constructor(scope: Construct, id: string, props: MonitoringProps) {
     super(scope, id);
 
-    const { prefix, workDlq, workQueue, stateMachine, compute } = props;
+    const { prefix, workDlq, workQueue, stateMachine, compute, projectsTable } = props;
 
     // SNS topic for alert notifications
     this.alertsTopic = new sns.Topic(this, 'AlertsTopic', {
@@ -105,12 +107,26 @@ export class Monitoring extends Construct {
     });
 
     dashboard.addWidgets(
+      new cloudwatch.SingleValueWidget({
+        title: 'Active Projects Count',
+        metrics: [
+          projectsTable.metric('ItemCount', {
+            statistic: 'Average',
+            period: Duration.hours(6),
+            label: 'Active Projects',
+          }),
+        ],
+        width: 6,
+      }),
       new cloudwatch.GraphWidget({
         title: 'Lambda Invocations & Errors',
         left: [lambdaInvocations],
         right: [lambdaErrors],
-        width: 12,
+        width: 18,
       }),
+    );
+
+    dashboard.addWidgets(
       new cloudwatch.GraphWidget({
         title: 'SQS Queue Depth',
         left: [
