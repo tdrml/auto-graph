@@ -69,3 +69,18 @@ export interface MergeResult {
   merged: boolean;
   message: string;
 }
+
+export type PRReviewState =
+  | 'APPROVED'
+  | 'CHANGES_REQUESTED'
+  | 'COMMENTED'
+  | 'DISMISSED'
+  | 'PENDING';
+
+export interface PRReview {
+  id: number;
+  state: PRReviewState;
+  body: string;
+  submitted_at: string | null;
+  user: { login: string } | null;
+}

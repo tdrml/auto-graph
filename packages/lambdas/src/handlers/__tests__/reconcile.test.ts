@@ -1,0 +1,787 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { SQSEvent, SQSRecord } from 'aws-lambda';
+
+vi.mock('@auto-graph/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@auto-graph/core')>();
+  return {
+    ...actual,
+    createDynamoClient: vi.fn().mockReturnValue({}),
+    ProjectService: vi.fn(),
+    TaskGraphService: vi.fn(),
+    AgentRunService: vi.fn(),
+    RepoLockService: vi.fn(),
+    createGitHubClient: vi.fn(),
+    enqueue: vi.fn().mockResolvedValue(undefined),
+    validateWordCount: vi.fn().mockReturnValue({ valid: true, wordCount: 3600, deviation: 0 }),
+  };
+});
+
+vi.mock('../../shared/index.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../shared/index.js')>();
+  return {
+    ...actual,
+    getECSTaskStatus: vi.fn().mockResolvedValue({ status: 'STOPPED', exitCode: 0 }),
+  };
+});
+
+import {
+  ProjectService,
+  TaskGraphService,
+  AgentRunService,
+  RepoLockService,
+  createGitHubClient,
+  enqueue,
+  validateWordCount,
+} from '@auto-graph/core';
+import { getECSTaskStatus } from '../../shared/index.js';
+import { handler } from '../reconcile.js';
+
+const baseEnv = {
+  AWS_REGION: 'us-east-1',
+  DYNAMODB_TABLE_PREFIX: 'test',
+  SQS_QUEUE_URL_PREFIX: 'https://sqs.us-east-1.amazonaws.com/123/test.fifo',
+  ECS_CLUSTER_ARN: 'arn:aws:ecs:us-east-1:123:cluster/test',
+  ECS_SUBNETS: 'subnet-abc',
+  ECS_SECURITY_GROUPS: 'sg-abc',
+  GITHUB_TOKEN: 'ghp_test',
+  GITHUB_ORG: 'test-org',
+  ORCHESTRATION_REPO: 'orchestration-repo',
+  ANTHROPIC_API_KEY: 'sk-ant-test',
+  LOG_LEVEL: 'info',
+};
+
+const validProject = {
+  projectId: 'proj-123',
+  status: 'WRITING' as const,
+  repoName: 'the-dark-tower',
+  repoUrl: 'https://github.com/test-org/the-dark-tower',
+  createdAt: '2024-01-01T00:00:00.000Z',
+  updatedAt: '2024-01-01T00:00:00.000Z',
+  config: {
+    projectId: 'proj-123',
+    projectType: 'NOVEL' as const,
+    title: 'The Dark Tower',
+    premise: 'A gunslinger pursues the Man in Black across a desert.',
+    genre: 'Dark Fantasy',
+    targetWordCount: 90000,
+    chapterCount: 3,
+    style: { voice: 'sparse and mythic', tense: 'past' as const, pov: 'third-limited' as const },
+    maxRevisionRounds: 5,
+    concurrencyLimit: 3,
+  },
+};
+
+const validTaskGraph = {
+  projectId: 'proj-123',
+  version: 1,
+  nodes: [
+    {
+      nodeId: 'node-1',
+      chapterNumber: 1,
+      title: 'The Gunslinger',
+      status: 'WRITING' as const,
+      issueNumber: 42,
+      dependencies: [],
+      revisionRound: 0,
+    },
+    {
+      nodeId: 'node-2',
+      chapterNumber: 2,
+      title: 'The Drawing',
+      status: 'PENDING' as const,
+      issueNumber: 43,
+      dependencies: ['node-1'],
+      revisionRound: 0,
+    },
+  ],
+  edges: [{ from: 'node-1', to: 'node-2' }],
+  createdAt: '2024-01-01T00:00:00.000Z',
+};
+
+function makeAgentRun(overrides: Partial<{
+  runId: string;
+  projectId: string;
+  taskArn: string;
+  workerType: string;
+  nodeId: string | undefined;
+  status: string;
+  startedAt: string;
+}> = {}) {
+  return {
+    runId: 'run-abc',
+    projectId: 'proj-123',
+    taskArn: 'arn:aws:ecs:us-east-1:123:task/test/task-abc',
+    workerType: 'writer',
+    nodeId: 'node-1',
+    status: 'RUNNING',
+    startedAt: '2024-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function makeFileContent(content: string) {
+  return { content: Buffer.from(content).toString('base64'), path: '', sha: 'abc', encoding: 'base64' };
+}
+
+function makeRecord(body: unknown, messageId = 'msg-1'): SQSRecord {
+  return {
+    messageId,
+    receiptHandle: 'handle',
+    body: JSON.stringify(body),
+    attributes: {
+      ApproximateReceiveCount: '1',
+      SentTimestamp: '1000',
+      SenderId: 'sender',
+      ApproximateFirstReceiveTimestamp: '1000',
+    },
+    messageAttributes: {},
+    md5OfBody: 'abc',
+    eventSource: 'aws:sqs',
+    eventSourceARN: 'arn:aws:sqs:us-east-1:123:queue',
+    awsRegion: 'us-east-1',
+  };
+}
+
+function makeEvent(records: SQSRecord[]): SQSEvent {
+  return { Records: records };
+}
+
+let mockProjectServiceMethods: {
+  get: ReturnType<typeof vi.fn>;
+};
+let mockTaskGraphServiceMethods: {
+  getLatest: ReturnType<typeof vi.fn>;
+  create: ReturnType<typeof vi.fn>;
+  updateNodeStatus: ReturnType<typeof vi.fn>;
+  updateNodeContinuityState: ReturnType<typeof vi.fn>;
+};
+let mockAgentRunServiceMethods: {
+  get: ReturnType<typeof vi.fn>;
+  updateStatus: ReturnType<typeof vi.fn>;
+};
+let mockRepoLockServiceMethods: {
+  release: ReturnType<typeof vi.fn>;
+};
+let mockGitHubClientMethods: {
+  getFileContent: ReturnType<typeof vi.fn>;
+  listPullRequests: ReturnType<typeof vi.fn>;
+  listPRReviews: ReturnType<typeof vi.fn>;
+  addPRComment: ReturnType<typeof vi.fn>;
+};
+
+const validPR = {
+  number: 7,
+  title: 'Chapter 01',
+  body: null,
+  state: 'open',
+  html_url: 'https://github.com/test-org/the-dark-tower/pull/7',
+  head: { ref: 'chapter-01', sha: 'abc' },
+  base: { ref: 'main', sha: 'def' },
+  merged: false,
+  merged_at: null,
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+
+  for (const [key, value] of Object.entries(baseEnv)) {
+    process.env[key] = value;
+  }
+
+  mockProjectServiceMethods = {
+    get: vi.fn().mockResolvedValue(validProject),
+  };
+  vi.mocked(ProjectService).mockImplementation(() => mockProjectServiceMethods as never);
+
+  mockTaskGraphServiceMethods = {
+    getLatest: vi.fn().mockResolvedValue(validTaskGraph),
+    create: vi.fn().mockResolvedValue(undefined),
+    updateNodeStatus: vi.fn().mockResolvedValue(undefined),
+    updateNodeContinuityState: vi.fn().mockResolvedValue(undefined),
+  };
+  vi.mocked(TaskGraphService).mockImplementation(() => mockTaskGraphServiceMethods as never);
+
+  mockAgentRunServiceMethods = {
+    get: vi.fn().mockResolvedValue(makeAgentRun()),
+    updateStatus: vi.fn().mockResolvedValue(undefined),
+  };
+  vi.mocked(AgentRunService).mockImplementation(() => mockAgentRunServiceMethods as never);
+
+  mockRepoLockServiceMethods = {
+    release: vi.fn().mockResolvedValue(undefined),
+  };
+  vi.mocked(RepoLockService).mockImplementation(() => mockRepoLockServiceMethods as never);
+
+  mockGitHubClientMethods = {
+    getFileContent: vi.fn().mockResolvedValue(makeFileContent('# Chapter content')),
+    listPullRequests: vi.fn().mockResolvedValue([validPR]),
+    listPRReviews: vi.fn().mockResolvedValue([
+      { id: 1, state: 'APPROVED', body: 'Looks great!', submitted_at: '2024-01-01T00:00:00Z', user: { login: 'editor' } },
+    ]),
+    addPRComment: vi.fn().mockResolvedValue(undefined),
+  };
+  vi.mocked(createGitHubClient).mockReturnValue(mockGitHubClientMethods as never);
+
+  vi.mocked(getECSTaskStatus).mockResolvedValue({ status: 'STOPPED', exitCode: 0 });
+  vi.mocked(enqueue).mockResolvedValue(undefined);
+  vi.mocked(validateWordCount).mockReturnValue({ valid: true, wordCount: 3600, deviation: 0 });
+});
+
+// ---------------------------------------------------------------------------
+// Polling — task still running
+// ---------------------------------------------------------------------------
+
+describe('RECONCILE — task still running', () => {
+  it('re-enqueues RECONCILE with 30-second delay when task is RUNNING', async () => {
+    vi.mocked(getECSTaskStatus).mockResolvedValueOnce({ status: 'RUNNING' });
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    const event = makeEvent([makeRecord(workItem)]);
+
+    await handler(event, {} as never, () => {});
+
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    const [queueUrl, enqueuedItem, options] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(queueUrl).toBe(baseEnv.SQS_QUEUE_URL_PREFIX);
+    expect(enqueuedItem).toEqual({ type: 'RECONCILE', projectId: 'proj-123', runId: 'run-abc' });
+    expect(options).toMatchObject({ delaySeconds: 30 });
+  });
+
+  it('does not update agent run status when task is still running', async () => {
+    vi.mocked(getECSTaskStatus).mockResolvedValueOnce({ status: 'RUNNING' });
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(mockAgentRunServiceMethods.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('re-enqueues RECONCILE for PROVISIONING status', async () => {
+    vi.mocked(getECSTaskStatus).mockResolvedValueOnce({ status: 'PROVISIONING' });
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    const [, item] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(item.type).toBe('RECONCILE');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Failure path
+// ---------------------------------------------------------------------------
+
+describe('RECONCILE — task failure', () => {
+  beforeEach(() => {
+    vi.mocked(getECSTaskStatus).mockResolvedValue({ status: 'STOPPED', exitCode: 1 });
+  });
+
+  it('updates agent run to FAILED with exit code', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(mockAgentRunServiceMethods.updateStatus).toHaveBeenCalledOnce();
+    const [runId, status, extras] = mockAgentRunServiceMethods.updateStatus.mock.calls[0]!;
+    expect(runId).toBe('run-abc');
+    expect(status).toBe('FAILED');
+    expect(extras?.exitCode).toBe(1);
+    expect(typeof extras?.errorMessage).toBe('string');
+    expect(typeof extras?.completedAt).toBe('string');
+  });
+
+  it('releases the repo lock on failure', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(mockRepoLockServiceMethods.release).toHaveBeenCalledOnce();
+    expect(mockRepoLockServiceMethods.release).toHaveBeenCalledWith('the-dark-tower');
+  });
+
+  it('updates the task graph node status to FAILED', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(mockTaskGraphServiceMethods.updateNodeStatus).toHaveBeenCalledOnce();
+    const [pid, version, nid, status] = mockTaskGraphServiceMethods.updateNodeStatus.mock.calls[0]!;
+    expect(pid).toBe('proj-123');
+    expect(version).toBe(1);
+    expect(nid).toBe('node-1');
+    expect(status).toBe('FAILED');
+  });
+
+  it('comments on the GitHub issue with failure details', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(mockGitHubClientMethods.addPRComment).toHaveBeenCalledOnce();
+    const [repoRef, issueNumber, body] = mockGitHubClientMethods.addPRComment.mock.calls[0]!;
+    expect(repoRef).toEqual({ owner: 'test-org', repo: 'the-dark-tower' });
+    expect(issueNumber).toBe(42);
+    expect(body).toContain('failed');
+  });
+
+  it('does not comment on issue when node has no issueNumber', async () => {
+    const graphWithoutIssueNumber = {
+      ...validTaskGraph,
+      nodes: [{ ...validTaskGraph.nodes[0]!, issueNumber: undefined }],
+    };
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(graphWithoutIssueNumber);
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(mockGitHubClientMethods.addPRComment).not.toHaveBeenCalled();
+  });
+
+  it('does not update node or comment when agent run has no nodeId', async () => {
+    mockAgentRunServiceMethods.get.mockResolvedValueOnce(makeAgentRun({ nodeId: undefined }));
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(mockTaskGraphServiceMethods.updateNodeStatus).not.toHaveBeenCalled();
+    expect(mockGitHubClientMethods.addPRComment).not.toHaveBeenCalled();
+  });
+
+  it('does not enqueue next step on failure', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Success path — outliner
+// ---------------------------------------------------------------------------
+
+describe('RECONCILE — outliner success', () => {
+  beforeEach(() => {
+    mockAgentRunServiceMethods.get.mockResolvedValue(
+      makeAgentRun({ workerType: 'outliner', nodeId: undefined }),
+    );
+  });
+
+  it('updates agent run to SUCCEEDED', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(mockAgentRunServiceMethods.updateStatus).toHaveBeenCalledOnce();
+    const [, status] = mockAgentRunServiceMethods.updateStatus.mock.calls[0]!;
+    expect(status).toBe('SUCCEEDED');
+  });
+
+  it('releases the repo lock', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(mockRepoLockServiceMethods.release).toHaveBeenCalledWith('the-dark-tower');
+  });
+
+  it('creates an initial task graph placeholder in DynamoDB', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(mockTaskGraphServiceMethods.create).toHaveBeenCalledOnce();
+    const [item] = mockTaskGraphServiceMethods.create.mock.calls[0]!;
+    expect(item.projectId).toBe('proj-123');
+    expect(item.version).toBe(1);
+    expect(item.nodes).toEqual([]);
+    expect(item.edges).toEqual([]);
+  });
+
+  it('enqueues PLAN_CHAPTERS', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(enqueuedItem).toEqual({ type: 'PLAN_CHAPTERS', projectId: 'proj-123' });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Success path — planner
+// ---------------------------------------------------------------------------
+
+const taskGraphJson = JSON.stringify({
+  chapters: [
+    { number: 1, title: 'The Gunslinger', dependencies: [] },
+    { number: 2, title: 'The Drawing', dependencies: [1] },
+    { number: 3, title: 'The Waste Lands', dependencies: [2] },
+  ],
+});
+
+describe('RECONCILE — planner success', () => {
+  beforeEach(() => {
+    mockAgentRunServiceMethods.get.mockResolvedValue(
+      makeAgentRun({ workerType: 'planner', nodeId: undefined }),
+    );
+    mockGitHubClientMethods.getFileContent.mockResolvedValue(makeFileContent(taskGraphJson));
+    // Return undefined for existing graph so version becomes 1
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValue(undefined);
+  });
+
+  it('fetches outline/task-graph.json from the repo', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
+      { owner: 'test-org', repo: 'the-dark-tower' },
+      'outline/task-graph.json',
+      'main',
+    );
+  });
+
+  it('creates full task graph nodes in DynamoDB', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(mockTaskGraphServiceMethods.create).toHaveBeenCalledOnce();
+    const [item] = mockTaskGraphServiceMethods.create.mock.calls[0]!;
+    expect(item.projectId).toBe('proj-123');
+    expect(item.nodes).toHaveLength(3);
+    expect(item.nodes[0].chapterNumber).toBe(1);
+    expect(item.nodes[0].title).toBe('The Gunslinger');
+    expect(item.nodes[0].status).toBe('PENDING');
+    expect(item.nodes[0].revisionRound).toBe(0);
+    expect(item.edges).toHaveLength(2);
+  });
+
+  it('correctly maps chapter number dependencies to nodeIds', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    const [item] = mockTaskGraphServiceMethods.create.mock.calls[0]!;
+    const chapter1Node = item.nodes.find((n: { chapterNumber: number }) => n.chapterNumber === 1);
+    const chapter2Node = item.nodes.find((n: { chapterNumber: number }) => n.chapterNumber === 2);
+    expect(chapter1Node.dependencies).toEqual([]);
+    expect(chapter2Node.dependencies).toHaveLength(1);
+    expect(chapter2Node.dependencies[0]).toBe(chapter1Node.nodeId);
+  });
+
+  it('increments version when existing task graph exists', async () => {
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce({ ...validTaskGraph, version: 1 });
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    const [item] = mockTaskGraphServiceMethods.create.mock.calls[0]!;
+    expect(item.version).toBe(2);
+  });
+
+  it('enqueues CREATE_ISSUES', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(enqueuedItem).toEqual({ type: 'CREATE_ISSUES', projectId: 'proj-123' });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Success path — writer (valid word count)
+// ---------------------------------------------------------------------------
+
+describe('RECONCILE — writer success (valid word count)', () => {
+  beforeEach(() => {
+    mockAgentRunServiceMethods.get.mockResolvedValue(makeAgentRun({ workerType: 'writer', nodeId: 'node-1' }));
+    vi.mocked(validateWordCount).mockReturnValue({ valid: true, wordCount: 3600, deviation: 0 });
+  });
+
+  it('finds PR by branch name chapter-01', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(mockGitHubClientMethods.listPullRequests).toHaveBeenCalledWith(
+      { owner: 'test-org', repo: 'the-dark-tower' },
+      'chapter-01',
+    );
+  });
+
+  it('fetches chapter file content for word count validation', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
+      { owner: 'test-org', repo: 'the-dark-tower' },
+      'manuscript/chapter-01.md',
+      'chapter-01',
+    );
+  });
+
+  it('validates word count against target', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(vi.mocked(validateWordCount)).toHaveBeenCalledOnce();
+    const [, target] = vi.mocked(validateWordCount).mock.calls[0]!;
+    // targetWordCount=90000, chapterCount=3 → 30000 per chapter, ±10%
+    expect(target.min).toBe(27000);
+    expect(target.max).toBe(33000);
+  });
+
+  it('enqueues REVIEW_CHAPTER when word count is valid', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(enqueuedItem.type).toBe('REVIEW_CHAPTER');
+    if (enqueuedItem.type === 'REVIEW_CHAPTER') {
+      expect(enqueuedItem.projectId).toBe('proj-123');
+      expect(enqueuedItem.nodeId).toBe('node-1');
+      expect(enqueuedItem.prNumber).toBe(7);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Success path — writer (invalid word count)
+// ---------------------------------------------------------------------------
+
+describe('RECONCILE — writer success (invalid word count)', () => {
+  beforeEach(() => {
+    mockAgentRunServiceMethods.get.mockResolvedValue(makeAgentRun({ workerType: 'writer', nodeId: 'node-1' }));
+    vi.mocked(validateWordCount).mockReturnValue({ valid: false, wordCount: 1000, deviation: -26000 });
+  });
+
+  it('re-enqueues TRIGGER_CHAPTER when word count is invalid', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(enqueuedItem.type).toBe('TRIGGER_CHAPTER');
+    if (enqueuedItem.type === 'TRIGGER_CHAPTER') {
+      expect(enqueuedItem.projectId).toBe('proj-123');
+      expect(enqueuedItem.nodeId).toBe('node-1');
+      expect(enqueuedItem.chapterNumber).toBe(1);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Success path — editor (approved)
+// ---------------------------------------------------------------------------
+
+describe('RECONCILE — editor success (approved)', () => {
+  beforeEach(() => {
+    mockAgentRunServiceMethods.get.mockResolvedValue(makeAgentRun({ workerType: 'editor', nodeId: 'node-1' }));
+    mockGitHubClientMethods.listPRReviews.mockResolvedValue([
+      { id: 1, state: 'APPROVED', body: 'Looks great!', submitted_at: '2024-01-01T00:00:00Z', user: { login: 'editor' } },
+    ]);
+  });
+
+  it('checks PR reviews', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(mockGitHubClientMethods.listPRReviews).toHaveBeenCalledWith(
+      { owner: 'test-org', repo: 'the-dark-tower' },
+      7,
+    );
+  });
+
+  it('enqueues MERGE_CHAPTER when review is approved', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(enqueuedItem.type).toBe('MERGE_CHAPTER');
+    if (enqueuedItem.type === 'MERGE_CHAPTER') {
+      expect(enqueuedItem.projectId).toBe('proj-123');
+      expect(enqueuedItem.nodeId).toBe('node-1');
+      expect(enqueuedItem.prNumber).toBe(7);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Success path — editor (changes requested)
+// ---------------------------------------------------------------------------
+
+describe('RECONCILE — editor success (changes requested)', () => {
+  beforeEach(() => {
+    mockAgentRunServiceMethods.get.mockResolvedValue(makeAgentRun({ workerType: 'editor', nodeId: 'node-1' }));
+    mockGitHubClientMethods.listPRReviews.mockResolvedValue([
+      { id: 1, state: 'CHANGES_REQUESTED', body: 'Please revise the opening.', submitted_at: '2024-01-01T00:00:00Z', user: { login: 'editor' } },
+    ]);
+  });
+
+  it('enqueues REVISE_CHAPTER when changes are requested', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(enqueuedItem.type).toBe('REVISE_CHAPTER');
+    if (enqueuedItem.type === 'REVISE_CHAPTER') {
+      expect(enqueuedItem.projectId).toBe('proj-123');
+      expect(enqueuedItem.nodeId).toBe('node-1');
+      expect(enqueuedItem.prNumber).toBe(7);
+      expect(enqueuedItem.reviewComments).toBe('Please revise the opening.');
+      expect(enqueuedItem.revisionRound).toBe(1); // node has revisionRound: 0, so +1
+    }
+  });
+
+  it('uses fallback comment text when review body is empty', async () => {
+    mockGitHubClientMethods.listPRReviews.mockResolvedValueOnce([
+      { id: 1, state: 'CHANGES_REQUESTED', body: '', submitted_at: '2024-01-01T00:00:00Z', user: { login: 'editor' } },
+    ]);
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
+    if (enqueuedItem.type === 'REVISE_CHAPTER') {
+      expect(enqueuedItem.reviewComments.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('enqueues REVISE_CHAPTER when no actionable reviews found', async () => {
+    mockGitHubClientMethods.listPRReviews.mockResolvedValueOnce([
+      { id: 1, state: 'COMMENTED', body: 'Minor note.', submitted_at: '2024-01-01T00:00:00Z', user: { login: 'editor' } },
+    ]);
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(enqueuedItem.type).toBe('REVISE_CHAPTER');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Success path — reviser
+// ---------------------------------------------------------------------------
+
+describe('RECONCILE — reviser success', () => {
+  beforeEach(() => {
+    mockAgentRunServiceMethods.get.mockResolvedValue(makeAgentRun({ workerType: 'reviser', nodeId: 'node-1' }));
+  });
+
+  it('enqueues REVIEW_CHAPTER after revision', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(enqueuedItem.type).toBe('REVIEW_CHAPTER');
+    if (enqueuedItem.type === 'REVIEW_CHAPTER') {
+      expect(enqueuedItem.projectId).toBe('proj-123');
+      expect(enqueuedItem.nodeId).toBe('node-1');
+      expect(enqueuedItem.prNumber).toBe(7);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Success path — continuity-checker
+// ---------------------------------------------------------------------------
+
+describe('RECONCILE — continuity-checker success', () => {
+  const continuityState = JSON.stringify({
+    characters: [{ name: 'Roland', aliases: [], currentLocation: 'Desert', status: 'alive', lastAppearanceChapter: 1, relationships: [] }],
+    timeline: [],
+    plotThreads: [],
+    worldState: {},
+  });
+
+  beforeEach(() => {
+    mockAgentRunServiceMethods.get.mockResolvedValue(
+      makeAgentRun({ workerType: 'continuity-checker', nodeId: 'node-1' }),
+    );
+    mockGitHubClientMethods.getFileContent.mockResolvedValue(makeFileContent(continuityState));
+  });
+
+  it('fetches continuity/state.json from the repo', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
+      { owner: 'test-org', repo: 'the-dark-tower' },
+      'continuity/state.json',
+      'main',
+    );
+  });
+
+  it('updates node continuity state in DynamoDB', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(mockTaskGraphServiceMethods.updateNodeContinuityState).toHaveBeenCalledOnce();
+    const [pid, version, nid, state] = mockTaskGraphServiceMethods.updateNodeContinuityState.mock.calls[0]!;
+    expect(pid).toBe('proj-123');
+    expect(version).toBe(1);
+    expect(nid).toBe('node-1');
+    expect(state).toBe(continuityState);
+  });
+
+  it('enqueues TRIGGER_NEXT_CHAPTER', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(enqueuedItem).toEqual({ type: 'TRIGGER_NEXT_CHAPTER', projectId: 'proj-123' });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Error handling
+// ---------------------------------------------------------------------------
+
+describe('RECONCILE — error handling', () => {
+  it('returns batch failure when agent run is not found', async () => {
+    mockAgentRunServiceMethods.get.mockResolvedValueOnce(undefined);
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-missing' };
+    const result = await handler(makeEvent([makeRecord(workItem, 'msg-missing')]), {} as never, () => {});
+
+    expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-missing' }] });
+  });
+
+  it('returns batch failure when getECSTaskStatus throws', async () => {
+    vi.mocked(getECSTaskStatus).mockRejectedValueOnce(new Error('ECS API error'));
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    const result = await handler(makeEvent([makeRecord(workItem, 'msg-ecs')]), {} as never, () => {});
+
+    expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-ecs' }] });
+  });
+
+  it('returns batch failure when project is not found on success path', async () => {
+    mockProjectServiceMethods.get.mockResolvedValueOnce(undefined);
+    mockAgentRunServiceMethods.get.mockResolvedValue(
+      makeAgentRun({ workerType: 'writer', nodeId: 'node-1' }),
+    );
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-missing', runId: 'run-abc' };
+    const result = await handler(makeEvent([makeRecord(workItem, 'msg-no-proj')]), {} as never, () => {});
+
+    expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-no-proj' }] });
+  });
+
+  it('ignores non-RECONCILE work items', async () => {
+    const workItem = { type: 'PLAN_CHAPTERS' as const, projectId: 'proj-123' };
+    const result = await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(result).toBeUndefined();
+    expect(mockAgentRunServiceMethods.get).not.toHaveBeenCalled();
+  });
+
+  it('does not return batch failures on success', async () => {
+    mockAgentRunServiceMethods.get.mockResolvedValue(
+      makeAgentRun({ workerType: 'outliner', nodeId: undefined }),
+    );
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    const result = await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
+
+    expect(result).toBeUndefined();
+  });
+});

@@ -8,5 +8,7 @@ export type {
   MergeResult,
   PRFile,
   PRResult,
+  PRReview,
+  PRReviewState,
   RepoRef,
 } from './types.js';
