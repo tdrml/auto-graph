@@ -4,3 +4,4 @@ export * from './config/index.js';
 export * from './logger/index.js';
 export * from './dynamodb/index.js';
 export * from './github/index.js';
+export * from './queue/index.js';
