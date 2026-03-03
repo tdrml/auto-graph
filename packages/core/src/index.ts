@@ -6,3 +6,4 @@ export * from './dynamodb/index.js';
 export * from './github/index.js';
 export * from './queue/index.js';
 export * from './writing/index.js';
+export * from './prompts/index.js';
