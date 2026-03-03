@@ -78,6 +78,9 @@ importers:
       js-yaml:
         specifier: ^4.1.0
         version: 4.1.1
+      ulid:
+        specifier: ^2.3.0
+        version: 2.4.0
     devDependencies:
       '@types/aws-lambda':
         specifier: ^8.10.0
@@ -1451,6 +1454,10 @@ packages:
   typescript@5.9.3:
     resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
     engines: {node: '>=14.17'}
+    hasBin: true
+
+  ulid@2.4.0:
+    resolution: {integrity: sha512-fIRiVTJNcSRmXKPZtGzFQv9WRrZ3M9eoptl/teFJvjOzmpU+/K/JH6HZ8deBfb5vMEpicJcLn7JmvdknlMq7Zg==}
     hasBin: true
 
   universal-user-agent@7.0.3:
@@ -3249,6 +3256,8 @@ snapshots:
       - supports-color
 
   typescript@5.9.3: {}
+
+  ulid@2.4.0: {}
 
   universal-user-agent@7.0.3: {}
 
