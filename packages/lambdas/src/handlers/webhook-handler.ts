@@ -2,7 +2,7 @@ import type { APIGatewayProxyHandler, APIGatewayProxyResult } from 'aws-lambda';
 import { createHmac, timingSafeEqual, randomUUID } from 'node:crypto';
 import { load as yamlLoad } from 'js-yaml';
 import { validateProjectConfig, enqueue } from '@auto-graph/core';
-import { success, accepted, badRequest } from '../shared/responses.js';
+import { success, accepted, badRequest, serverError } from '../shared/responses.js';
 
 function verifySignature(rawBody: string, signatureHeader: string, secret: string): boolean {
   const expected = `sha256=${createHmac('sha256', secret).update(rawBody).digest('hex')}`;
@@ -179,7 +179,7 @@ export const handler: APIGatewayProxyHandler = async (event) => {
   }
 
   if (!webhookSecret || !queueUrl) {
-    return badRequest('Server misconfigured');
+    return serverError('Server misconfigured');
   }
 
   if (!verifySignature(rawBody, signature, webhookSecret)) {
