@@ -167,10 +167,10 @@ describe('reviser worker', () => {
     const env = { ...baseEnv, BRANCH_NAME: 'chapter-02', PR_NUMBER: '5' };
     await reviserPrepare('/tmp/repo', env);
 
-    expect(vi.mocked(exec)).toHaveBeenCalledWith('git fetch origin "chapter-02"', {
+    expect(vi.mocked(spawn)).toHaveBeenCalledWith('git', ['fetch', 'origin', 'chapter-02'], {
       cwd: '/tmp/repo',
     });
-    expect(vi.mocked(exec)).toHaveBeenCalledWith('git checkout "chapter-02"', {
+    expect(vi.mocked(spawn)).toHaveBeenCalledWith('git', ['checkout', 'chapter-02'], {
       cwd: '/tmp/repo',
     });
   });
@@ -183,7 +183,7 @@ describe('reviser worker', () => {
 
   it('finalize does nothing', async () => {
     await reviserFinalize('/tmp/repo', baseEnv);
-    expect(vi.mocked(exec)).not.toHaveBeenCalled();
+    expect(vi.mocked(spawn)).not.toHaveBeenCalled();
   });
 });
 

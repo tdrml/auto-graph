@@ -223,6 +223,11 @@ describe('authenticateGitHub', () => {
       { input: 'ghp_mytoken', stdio: ['pipe', 'inherit', 'inherit'] },
     );
   });
+
+  it('throws when gh auth login fails', () => {
+    vi.mocked(spawnSync).mockReturnValueOnce({ status: 1 } as ReturnType<typeof spawnSync>);
+    expect(() => authenticateGitHub('ghp_mytoken')).toThrow('gh auth login failed with exit code 1');
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -236,6 +241,11 @@ describe('cloneRepo', () => {
       'git',
       ['clone', 'https://x-access-token:ghp_tok@github.com/my-org/my-repo.git', '/tmp/dest'],
     );
+  });
+
+  it('throws when git clone fails', () => {
+    vi.mocked(spawn).mockReturnValueOnce(1);
+    expect(() => cloneRepo('my-org', 'my-repo', 'ghp_tok', '/tmp/dest')).toThrow('git clone failed with exit code 1');
   });
 });
 

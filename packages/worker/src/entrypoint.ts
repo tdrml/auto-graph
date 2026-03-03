@@ -62,15 +62,21 @@ export function configureGit(): void {
 }
 
 export function authenticateGitHub(token: string): void {
-  spawnSync('gh', ['auth', 'login', '--with-token'], {
+  const result = spawnSync('gh', ['auth', 'login', '--with-token'], {
     input: token,
     stdio: ['pipe', 'inherit', 'inherit'],
   });
+  if (result.status !== 0) {
+    throw new Error(`gh auth login failed with exit code ${result.status}`);
+  }
 }
 
 export function cloneRepo(org: string, repoName: string, token: string, destDir: string): void {
   const repoUrl = `https://x-access-token:${token}@github.com/${org}/${repoName}.git`;
-  spawn('git', ['clone', repoUrl, destDir]);
+  const exitCode = spawn('git', ['clone', repoUrl, destDir]);
+  if (exitCode !== 0) {
+    throw new Error(`git clone failed with exit code ${exitCode}`);
+  }
 }
 
 export function decodeSystemPrompt(base64Prompt: string): string {
