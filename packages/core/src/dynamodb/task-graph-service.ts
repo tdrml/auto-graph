@@ -94,6 +94,32 @@ export class TaskGraphService {
     );
   }
 
+  async updateNodesWithIssueNumbers(
+    projectId: string,
+    version: number,
+    issueNumbers: { nodeId: string; issueNumber: number }[],
+  ): Promise<void> {
+    const graph = await this._getByVersion(projectId, version);
+    if (graph === undefined) {
+      throw new Error(`TaskGraph not found: projectId=${projectId} version=${version}`);
+    }
+
+    const issueMap = new Map(issueNumbers.map(({ nodeId, issueNumber }) => [nodeId, issueNumber]));
+    const nodes = graph.nodes.map((n) => {
+      const issueNumber = issueMap.get(n.nodeId);
+      return issueNumber !== undefined ? { ...n, issueNumber } : n;
+    });
+
+    await this.client.send(
+      new UpdateCommand({
+        TableName: this.tableName,
+        Key: { projectId, version },
+        UpdateExpression: 'SET nodes = :nodes',
+        ExpressionAttributeValues: { ':nodes': nodes },
+      }),
+    );
+  }
+
   async getReadyNodes(projectId: string): Promise<TaskNode[]> {
     const graph = await this.getLatest(projectId);
     if (graph === undefined) {
