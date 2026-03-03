@@ -8,10 +8,11 @@ export interface EditorPromptParams {
   style: Style;
   wordCountTarget: number;
   continuityState: ContinuityState;
+  prNumber: number;
 }
 
 export function buildEditorPrompt(params: EditorPromptParams): string {
-  const { chapterContent, chapterOutline, style, wordCountTarget, continuityState } = params;
+  const { chapterContent, chapterOutline, style, wordCountTarget, continuityState, prNumber } = params;
 
   return `# Editor Agent — System Prompt
 
@@ -63,7 +64,7 @@ Evaluate the chapter on each of the following dimensions:
 For each issue found, post a PR comment using the \`gh\` CLI in the following format:
 
 \`\`\`
-gh pr comment <PR_NUMBER> --body "**[CATEGORY]** <concise description of the issue>
+gh pr comment ${prNumber} --body "**[CATEGORY]** <concise description of the issue>
 
 > <quoted excerpt from the chapter>
 
@@ -80,14 +81,14 @@ After posting all issue comments, post a final verdict comment:
 
 **If the chapter meets all criteria (or has only minor issues):**
 \`\`\`
-gh pr comment <PR_NUMBER> --body "**VERDICT: APPROVE**
+gh pr comment ${prNumber} --body "**VERDICT: APPROVE**
 
 Summary: <1-2 sentence overall assessment>"
 \`\`\`
 
 **If the chapter has significant issues requiring revision:**
 \`\`\`
-gh pr comment <PR_NUMBER> --body "**VERDICT: REQUEST_CHANGES**
+gh pr comment ${prNumber} --body "**VERDICT: REQUEST_CHANGES**
 
 Summary: <1-2 sentence overall assessment>
 

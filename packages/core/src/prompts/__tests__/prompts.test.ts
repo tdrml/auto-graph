@@ -335,6 +335,7 @@ describe('buildEditorPrompt', () => {
     style: testStyle,
     wordCountTarget: 4000,
     continuityState: baseContinuityState,
+    prNumber: 42,
   };
 
   it('returns a non-empty string', () => {
@@ -396,6 +397,12 @@ describe('buildEditorPrompt', () => {
     expect(result).toContain('gh pr comment');
   });
 
+  it('interpolates the pr number into gh pr comment instructions', () => {
+    const result = buildEditorPrompt(params);
+    expect(result).toContain('gh pr comment 42');
+    expect(result).not.toContain('<PR_NUMBER>');
+  });
+
   it('includes shared guard rails', () => {
     const result = buildEditorPrompt(params);
     expect(result).toContain('Guard Rails');
@@ -415,6 +422,7 @@ describe('buildReviserPrompt', () => {
     style: testStyle,
     wordCountTarget: 4000,
     revisionRound: 2,
+    chapterNumber: 5,
   };
 
   it('returns a non-empty string', () => {
@@ -459,6 +467,17 @@ describe('buildReviserPrompt', () => {
   it('includes commit message referencing revision round', () => {
     const result = buildReviserPrompt(params);
     expect(result).toContain('round 2');
+  });
+
+  it('includes the zero-padded chapter file path in git instructions', () => {
+    const result = buildReviserPrompt(params);
+    expect(result).toContain('manuscript/chapter-05.md');
+    expect(result).not.toContain('<chapter-file>');
+  });
+
+  it('handles double-digit chapter numbers correctly', () => {
+    const result = buildReviserPrompt({ ...params, chapterNumber: 12 });
+    expect(result).toContain('manuscript/chapter-12.md');
   });
 
   it('includes shared guard rails', () => {

@@ -8,11 +8,15 @@ export interface ReviserPromptParams {
   style: Style;
   wordCountTarget: number;
   revisionRound: number;
+  chapterNumber: number;
 }
 
 export function buildReviserPrompt(params: ReviserPromptParams): string {
-  const { chapterContent, reviewComments, chapterOutline, style, wordCountTarget, revisionRound } =
+  const { chapterContent, reviewComments, chapterOutline, style, wordCountTarget, revisionRound, chapterNumber } =
     params;
+
+  const paddedChapter = String(chapterNumber).padStart(2, '0');
+  const chapterFile = `manuscript/chapter-${paddedChapter}.md`;
 
   return `# Reviser Agent — System Prompt
 
@@ -64,7 +68,7 @@ ${chapterContent}
 After revising the chapter, overwrite the existing chapter file using the Edit or Write tool, then run:
 
 \`\`\`
-git add <chapter-file>
+git add ${chapterFile}
 git commit -m "revise chapter (round ${revisionRound}): address editor feedback"
 git push
 \`\`\`
