@@ -2,3 +2,4 @@ export const VERSION = '0.0.1';
 
 export * from './config/index.js';
 export * from './logger/index.js';
+export * from './dynamodb/index.js';
