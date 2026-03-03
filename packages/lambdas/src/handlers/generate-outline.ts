@@ -46,6 +46,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
 
   const systemPromptBase64 = Buffer.from(systemPrompt).toString('base64');
 
+  const runId = randomUUID();
   const taskArn = await launchECSTask({
     taskDefinition: outlinerTaskDefArn,
     command: ['claude', '-p', '$SYSTEM_PROMPT'],
@@ -57,9 +58,10 @@ export const handler = withSQSHandler(async (workItem, context) => {
       SYSTEM_PROMPT: systemPromptBase64,
     },
     config,
+    stateMachineArn: process.env['STATE_MACHINE_ARN'],
+    runId,
+    projectId,
   });
-
-  const runId = randomUUID();
   const now = new Date().toISOString();
 
   await agentRunService.create({

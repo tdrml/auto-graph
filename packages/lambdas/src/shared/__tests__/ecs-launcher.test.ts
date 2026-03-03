@@ -1,13 +1,16 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { mockClient } from 'aws-sdk-client-mock';
 import { ECSClient, RunTaskCommand, DescribeTasksCommand } from '@aws-sdk/client-ecs';
+import { SFNClient, StartExecutionCommand } from '@aws-sdk/client-sfn';
 import { launchECSTask, getECSTaskStatus } from '../ecs-launcher.js';
 import type { EnvironmentConfig } from '@auto-graph/core';
 
 const ecsMock = mockClient(ECSClient);
+const sfnMock = mockClient(SFNClient);
 
 beforeEach(() => {
   ecsMock.reset();
+  sfnMock.reset();
 });
 
 const config: EnvironmentConfig = {
@@ -90,6 +93,70 @@ describe('launchECSTask', () => {
         ecsClient: client,
       }),
     ).rejects.toThrow('ECS RunTask did not return a task ARN');
+  });
+
+  it('starts a Step Functions execution when stateMachineArn, runId, and projectId are provided', async () => {
+    const taskArn = 'arn:aws:ecs:us-east-1:123:task/sfn-test';
+    ecsMock.on(RunTaskCommand).resolves({ tasks: [{ taskArn }], failures: [] });
+    sfnMock.on(StartExecutionCommand).resolves({ executionArn: 'arn:aws:states:us-east-1:123:execution/sm/run-1' });
+
+    const sfnClient = new SFNClient({ region: 'us-east-1' });
+    const result = await launchECSTask({
+      taskDefinition: 'worker:1',
+      command: ['claude'],
+      environment: {},
+      config,
+      ecsClient: client,
+      stateMachineArn: 'arn:aws:states:us-east-1:123:stateMachine/test-ecs-poller',
+      runId: 'run-abc',
+      projectId: 'proj-xyz',
+      sfnClient,
+    });
+
+    expect(result).toBe(taskArn);
+
+    const sfnCalls = sfnMock.commandCalls(StartExecutionCommand);
+    expect(sfnCalls).toHaveLength(1);
+    const sfnInput = sfnCalls[0]!.args[0].input;
+    expect(sfnInput.stateMachineArn).toBe('arn:aws:states:us-east-1:123:stateMachine/test-ecs-poller');
+    expect(sfnInput.name).toBe('run-abc');
+    expect(JSON.parse(sfnInput.input!)).toEqual({
+      runId: 'run-abc',
+      taskArn,
+      projectId: 'proj-xyz',
+    });
+  });
+
+  it('does not start Step Functions when stateMachineArn is not provided', async () => {
+    const taskArn = 'arn:aws:ecs:us-east-1:123:task/no-sfn';
+    ecsMock.on(RunTaskCommand).resolves({ tasks: [{ taskArn }], failures: [] });
+
+    await launchECSTask({
+      taskDefinition: 'worker:1',
+      command: [],
+      environment: {},
+      config,
+      ecsClient: client,
+    });
+
+    expect(sfnMock.commandCalls(StartExecutionCommand)).toHaveLength(0);
+  });
+
+  it('does not start Step Functions when runId or projectId is missing', async () => {
+    const taskArn = 'arn:aws:ecs:us-east-1:123:task/partial-sfn';
+    ecsMock.on(RunTaskCommand).resolves({ tasks: [{ taskArn }], failures: [] });
+
+    await launchECSTask({
+      taskDefinition: 'worker:1',
+      command: [],
+      environment: {},
+      config,
+      ecsClient: client,
+      stateMachineArn: 'arn:aws:states:us-east-1:123:stateMachine/test-ecs-poller',
+      // runId and projectId intentionally omitted
+    });
+
+    expect(sfnMock.commandCalls(StartExecutionCommand)).toHaveLength(0);
   });
 });
 
