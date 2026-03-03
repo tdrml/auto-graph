@@ -1,0 +1,172 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { mockClient } from 'aws-sdk-client-mock';
+import { ECSClient, RunTaskCommand, DescribeTasksCommand } from '@aws-sdk/client-ecs';
+import { launchECSTask, getECSTaskStatus } from '../ecs-launcher.js';
+import type { EnvironmentConfig } from '@auto-graph/core';
+
+const ecsMock = mockClient(ECSClient);
+
+beforeEach(() => {
+  ecsMock.reset();
+});
+
+const config: EnvironmentConfig = {
+  AWS_REGION: 'us-east-1',
+  DYNAMODB_TABLE_PREFIX: 'test',
+  SQS_QUEUE_URL_PREFIX: 'https://sqs.us-east-1.amazonaws.com/123',
+  ECS_CLUSTER_ARN: 'arn:aws:ecs:us-east-1:123:cluster/main',
+  ECS_SUBNETS: 'subnet-aaa, subnet-bbb',
+  ECS_SECURITY_GROUPS: 'sg-aaa',
+  GITHUB_TOKEN: 'ghp_test',
+  GITHUB_ORG: 'test-org',
+  ORCHESTRATION_REPO: 'test-repo',
+  ANTHROPIC_API_KEY: 'sk-test',
+  LOG_LEVEL: 'info',
+};
+
+const client = new ECSClient({ region: 'us-east-1' });
+
+describe('launchECSTask', () => {
+  it('calls RunTask with FARGATE launch type and correct config', async () => {
+    const taskArn = 'arn:aws:ecs:us-east-1:123:task/abc';
+    ecsMock.on(RunTaskCommand).resolves({ tasks: [{ taskArn }], failures: [] });
+
+    const result = await launchECSTask({
+      taskDefinition: 'worker:1',
+      command: ['claude', '--help'],
+      environment: { PROJECT_ID: 'proj-1' },
+      config,
+      ecsClient: client,
+    });
+
+    expect(result).toBe(taskArn);
+
+    const calls = ecsMock.commandCalls(RunTaskCommand);
+    expect(calls).toHaveLength(1);
+    const input = calls[0]!.args[0].input;
+    expect(input.launchType).toBe('FARGATE');
+    expect(input.cluster).toBe(config.ECS_CLUSTER_ARN);
+    expect(input.taskDefinition).toBe('worker:1');
+    expect(input.networkConfiguration?.awsvpcConfiguration?.subnets).toEqual([
+      'subnet-aaa',
+      'subnet-bbb',
+    ]);
+    expect(input.networkConfiguration?.awsvpcConfiguration?.securityGroups).toEqual(['sg-aaa']);
+    expect(input.networkConfiguration?.awsvpcConfiguration?.assignPublicIp).toBe('DISABLED');
+  });
+
+  it('passes command and environment overrides to the worker container', async () => {
+    const taskArn = 'arn:aws:ecs:us-east-1:123:task/xyz';
+    ecsMock.on(RunTaskCommand).resolves({ tasks: [{ taskArn }], failures: [] });
+
+    await launchECSTask({
+      taskDefinition: 'worker:2',
+      command: ['claude', '--task', 'write'],
+      environment: { PROJECT_ID: 'proj-2', NODE_ID: 'node-5' },
+      config,
+      ecsClient: client,
+    });
+
+    const calls = ecsMock.commandCalls(RunTaskCommand);
+    const overrides = calls[0]!.args[0].input.overrides?.containerOverrides?.[0];
+    expect(overrides?.name).toBe('worker');
+    expect(overrides?.command).toEqual(['claude', '--task', 'write']);
+    expect(overrides?.environment).toContainEqual({ name: 'PROJECT_ID', value: 'proj-2' });
+    expect(overrides?.environment).toContainEqual({ name: 'NODE_ID', value: 'node-5' });
+  });
+
+  it('throws when RunTask returns no task ARN', async () => {
+    ecsMock.on(RunTaskCommand).resolves({
+      tasks: [],
+      failures: [{ arn: 'arn:xxx', reason: 'capacity' }],
+    });
+
+    await expect(
+      launchECSTask({
+        taskDefinition: 'worker:1',
+        command: [],
+        environment: {},
+        config,
+        ecsClient: client,
+      }),
+    ).rejects.toThrow('ECS RunTask did not return a task ARN');
+  });
+});
+
+describe('getECSTaskStatus', () => {
+  it('returns status for a running task', async () => {
+    ecsMock.on(DescribeTasksCommand).resolves({
+      tasks: [{ lastStatus: 'RUNNING' }],
+    });
+
+    const result = await getECSTaskStatus(
+      'arn:aws:ecs:us-east-1:123:task/abc',
+      config.ECS_CLUSTER_ARN,
+      config,
+      client,
+    );
+
+    expect(result).toEqual({ status: 'RUNNING' });
+  });
+
+  it('returns status and exit code for a stopped task', async () => {
+    ecsMock.on(DescribeTasksCommand).resolves({
+      tasks: [
+        {
+          lastStatus: 'STOPPED',
+          containers: [{ exitCode: 0 }],
+        },
+      ],
+    });
+
+    const result = await getECSTaskStatus(
+      'arn:aws:ecs:us-east-1:123:task/stopped',
+      config.ECS_CLUSTER_ARN,
+      config,
+      client,
+    );
+
+    expect(result).toEqual({ status: 'STOPPED', exitCode: 0 });
+  });
+
+  it('returns exit code 1 for a failed stopped task', async () => {
+    ecsMock.on(DescribeTasksCommand).resolves({
+      tasks: [
+        {
+          lastStatus: 'STOPPED',
+          containers: [{ exitCode: 1 }],
+        },
+      ],
+    });
+
+    const result = await getECSTaskStatus(
+      'arn:aws:ecs:us-east-1:123:task/failed',
+      config.ECS_CLUSTER_ARN,
+      config,
+      client,
+    );
+
+    expect(result).toEqual({ status: 'STOPPED', exitCode: 1 });
+  });
+
+  it('throws when task is not found', async () => {
+    ecsMock.on(DescribeTasksCommand).resolves({ tasks: [] });
+
+    await expect(
+      getECSTaskStatus('arn:aws:ecs:us-east-1:123:task/missing', config.ECS_CLUSTER_ARN, config, client),
+    ).rejects.toThrow('Task not found');
+  });
+
+  it('passes cluster ARN and task ARN to DescribeTasks', async () => {
+    const taskArn = 'arn:aws:ecs:us-east-1:123:task/check';
+    ecsMock.on(DescribeTasksCommand).resolves({
+      tasks: [{ lastStatus: 'PENDING' }],
+    });
+
+    await getECSTaskStatus(taskArn, config.ECS_CLUSTER_ARN, config, client);
+
+    const calls = ecsMock.commandCalls(DescribeTasksCommand);
+    expect(calls[0]!.args[0].input.cluster).toBe(config.ECS_CLUSTER_ARN);
+    expect(calls[0]!.args[0].input.tasks).toEqual([taskArn]);
+  });
+});

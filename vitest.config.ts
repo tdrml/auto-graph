@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config';
+import { resolve } from 'node:path';
 
 export default defineConfig({
   test: {
@@ -11,6 +12,11 @@ export default defineConfig({
         },
       },
       {
+        resolve: {
+          alias: {
+            '@auto-graph/core': resolve('./packages/core/src/index.ts'),
+          },
+        },
         test: {
           name: 'lambdas',
           root: './packages/lambdas',
