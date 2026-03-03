@@ -3,8 +3,8 @@ function stripMarkdown(text: string): string {
     text
       // Remove images: ![alt](url)
       .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-      // Remove links: [text](url)
-      .replace(/\[[^\]]*\]\([^)]*\)/g, '$1')
+      // Remove links: [text](url) — keep the link text
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
       // Remove headings: # Heading
       .replace(/^#{1,6}\s+/gm, '')
       // Remove bold/italic: **text**, *text*, __text__, _text_
