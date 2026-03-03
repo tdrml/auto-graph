@@ -259,7 +259,7 @@ describe('PLAN_CHAPTERS — happy path', () => {
     expect(runItem.workerType).toBe('planner');
     expect(runItem.status).toBe('RUNNING');
     expect(typeof runItem.runId).toBe('string');
-    expect(runItem.runId.length).toBeGreaterThan(0);
+    expect(runItem.runId).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
   });
 
   it('saves the system prompt to the task-outputs table', async () => {
@@ -365,7 +365,7 @@ describe('error handling', () => {
   });
 
   it('returns batch failure when GitHub file fetch fails', async () => {
-    mockGitHubClientMethods.getFileContent.mockRejectedValueOnce(new Error('GitHub error'));
+    mockGitHubClientMethods.getFileContent.mockReset().mockRejectedValueOnce(new Error('GitHub error'));
 
     const workItem = { type: 'PLAN_CHAPTERS' as const, projectId: 'proj-123' };
     const event = makeEvent([makeRecord(workItem, 'msg-github-fail')]);

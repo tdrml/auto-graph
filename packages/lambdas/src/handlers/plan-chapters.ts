@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { ulid } from 'ulid';
 import {
   createDynamoClient,
   ProjectService,
@@ -70,7 +70,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
     config,
   });
 
-  const runId = randomUUID();
+  const runId = ulid();
   const now = new Date().toISOString();
 
   await agentRunService.create({

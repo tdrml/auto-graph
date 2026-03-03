@@ -18,7 +18,8 @@
     "@auto-graph/core": "workspace:*",
     "@aws-sdk/client-ecs": "^3.0.0",
     "@aws-sdk/client-sqs": "^3.0.0",
-    "js-yaml": "^4.1.0"
+    "js-yaml": "^4.1.0",
+    "ulid": "^2.3.0"
   },
   "devDependencies": {
     "@types/aws-lambda": "^8.10.0",
