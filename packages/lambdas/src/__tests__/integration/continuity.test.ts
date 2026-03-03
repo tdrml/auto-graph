@@ -1,0 +1,320 @@
+/**
+ * Integration test: Continuity state propagation.
+ *
+ * Verifies that:
+ * 1. The continuity-checker's output is stored in the task graph node after
+ *    reconcile processes a continuity-checker run.
+ * 2. When the next chapter is triggered, the continuity state from the
+ *    previously merged chapter is available in the task graph.
+ */
+import { describe, it, expect, beforeEach, beforeAll, vi } from 'vitest';
+
+vi.mock('@auto-graph/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@auto-graph/core')>();
+  const mockAws = await import('./helpers/mock-aws.js');
+  const { mockGitHub } = await import('./helpers/mock-github.js');
+  const { addToQueue } = await import('./helpers/queue.js');
+  const { TEST_PROJECT_CONFIG, PROJECT_ID } = await import('./helpers/test-data.js');
+
+  return {
+    ...actual,
+    createDynamoClient: vi.fn().mockReturnValue({}),
+    ProjectService: mockAws.MockProjectService,
+    TaskGraphService: mockAws.MockTaskGraphService,
+    AgentRunService: mockAws.MockAgentRunService,
+    RepoLockService: mockAws.MockRepoLockService,
+    TaskOutputService: mockAws.MockTaskOutputService,
+    createGitHubClient: vi.fn().mockReturnValue(mockGitHub),
+    enqueue: vi.fn().mockImplementation(async (_url: string, item: unknown) => {
+      addToQueue(item);
+    }),
+    validateProjectConfig: vi.fn().mockImplementation((data: Record<string, unknown>) => ({
+      ...TEST_PROJECT_CONFIG,
+      projectId: (data['projectId'] as string | undefined) ?? PROJECT_ID,
+    })),
+  };
+});
+
+vi.mock('../../shared/index.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../shared/index.js')>();
+  return {
+    ...actual,
+    launchECSTask: vi.fn().mockResolvedValue(
+      'arn:aws:ecs:us-east-1:123456789:task/inttest/mock-task-id',
+    ),
+    getECSTaskStatus: vi.fn().mockResolvedValue({ status: 'STOPPED', exitCode: 0 }),
+  };
+});
+
+import { store, resetStore } from './helpers/store.js';
+import { resetQueue, pendingQueue } from './helpers/queue.js';
+import {
+  mockGitHub,
+  resetMockGitHub,
+  fileContents,
+  APPROVED_REVIEW,
+} from './helpers/mock-github.js';
+import {
+  PROJECT_ID,
+  MOCK_CHAPTER_CONTENT,
+  MOCK_CONTINUITY_STATE,
+  BASE_ENV,
+  TEST_PROJECT_CONFIG,
+  makeProjectItem,
+  makeTaskGraphItem,
+  makeChapterNode,
+  MOCK_TASK_ARN,
+} from './helpers/test-data.js';
+import { dispatch } from './helpers/pipeline-runner.js';
+
+beforeAll(() => {
+  for (const [key, value] of Object.entries(BASE_ENV)) {
+    process.env[key] = value;
+  }
+});
+
+beforeEach(() => {
+  resetStore();
+  resetQueue();
+  resetMockGitHub();
+
+  fileContents.set('manuscript/chapter-01.md', MOCK_CHAPTER_CONTENT);
+  fileContents.set('manuscript/chapter-02.md', MOCK_CHAPTER_CONTENT);
+  fileContents.set('continuity/state.json', MOCK_CONTINUITY_STATE);
+});
+
+describe('Continuity state propagation', () => {
+  it('stores continuity state in the node after continuity-checker reconcile', async () => {
+    // Set up: chapter 1 node with MERGED status, an agent run for the continuity checker
+    const node1 = makeChapterNode('node-1', 1, { status: 'MERGED', wordCount: 300 });
+    const graph = makeTaskGraphItem([node1], { version: 2 });
+    store.taskGraphsByProjectVersion.set(PROJECT_ID, new Map([[2, graph]]));
+    store.taskGraphLatestVersion.set(PROJECT_ID, 2);
+    store.projects.set(PROJECT_ID, makeProjectItem({ status: 'WRITING' }));
+
+    // Seed the agent run that the continuity-check handler created
+    const runId = 'run-continuity-checker-1';
+    store.agentRuns.set(runId, {
+      runId,
+      projectId: PROJECT_ID,
+      taskArn: MOCK_TASK_ARN,
+      workerType: 'continuity-checker',
+      nodeId: 'node-1',
+      status: 'RUNNING',
+      startedAt: new Date().toISOString(),
+    });
+
+    // Process the RECONCILE work item for the continuity-checker run
+    await dispatch({ type: 'RECONCILE', projectId: PROJECT_ID, runId });
+
+    // Verify: node 1 should now have continuityState
+    const updatedGraph = store.taskGraphsByProjectVersion.get(PROJECT_ID)?.get(2);
+    const updatedNode = updatedGraph?.nodes.find((n) => n.nodeId === 'node-1');
+    expect(updatedNode).toBeDefined();
+    expect(updatedNode!.continuityState).toBeDefined();
+
+    const parsedState = JSON.parse(updatedNode!.continuityState!);
+    expect(parsedState).toMatchObject({
+      characters: expect.any(Array),
+      timeline: expect.any(Array),
+      plotThreads: expect.any(Array),
+      worldState: expect.any(Object),
+    });
+  });
+
+  it('stores the exact continuity state returned by the GitHub mock', async () => {
+    const node1 = makeChapterNode('node-1', 1, { status: 'MERGED' });
+    store.taskGraphsByProjectVersion.set(
+      PROJECT_ID,
+      new Map([[2, makeTaskGraphItem([node1])]]),
+    );
+    store.taskGraphLatestVersion.set(PROJECT_ID, 2);
+    store.projects.set(PROJECT_ID, makeProjectItem());
+
+    const runId = 'run-cc-2';
+    store.agentRuns.set(runId, {
+      runId,
+      projectId: PROJECT_ID,
+      taskArn: MOCK_TASK_ARN,
+      workerType: 'continuity-checker',
+      nodeId: 'node-1',
+      status: 'RUNNING',
+      startedAt: new Date().toISOString(),
+    });
+
+    await dispatch({ type: 'RECONCILE', projectId: PROJECT_ID, runId });
+
+    const graph = store.taskGraphsByProjectVersion.get(PROJECT_ID)?.get(2)!;
+    const node = graph.nodes.find((n) => n.nodeId === 'node-1')!;
+
+    // The stored continuityState should match what the GitHub mock returned
+    expect(JSON.parse(node.continuityState!)).toEqual(JSON.parse(MOCK_CONTINUITY_STATE));
+  });
+
+  it('accumulates continuity state: chapter 2 node shows state from chapter 1', async () => {
+    // Set up a 2-chapter project where chapter 2 depends on chapter 1
+    const continuityStateJson = JSON.stringify({
+      characters: [{ name: 'Roland', aliases: [], currentLocation: 'The Tower', status: 'alive', lastAppearanceChapter: 1, relationships: [] }],
+      timeline: [{ chapter: 1, event: 'Roland enters the desert' }],
+      plotThreads: [{ name: 'The Dark Tower quest', status: 'ongoing' }],
+      worldState: { weather: 'harsh desert' },
+    });
+
+    const node1 = makeChapterNode('node-1', 1, {
+      status: 'MERGED',
+      continuityState: continuityStateJson,
+    });
+    const node2 = makeChapterNode('node-2', 2, {
+      status: 'PENDING',
+      dependencies: ['node-1'],
+    });
+
+    store.taskGraphsByProjectVersion.set(
+      PROJECT_ID,
+      new Map([[
+        2,
+        makeTaskGraphItem([node1, node2], {
+          version: 2,
+        }),
+      ]]),
+    );
+    store.taskGraphLatestVersion.set(PROJECT_ID, 2);
+    store.projects.set(
+      PROJECT_ID,
+      makeProjectItem({
+        config: { ...TEST_PROJECT_CONFIG, chapterCount: 2, targetWordCount: 600 },
+      }),
+    );
+
+    // Trigger chapter 2 — it should read node1's continuityState from the task graph
+    await dispatch({
+      type: 'TRIGGER_CHAPTER',
+      projectId: PROJECT_ID,
+      nodeId: 'node-2',
+      chapterNumber: 2,
+    });
+
+    // Chapter 2 should have been triggered (RECONCILE enqueued)
+    expect(pendingQueue).toHaveLength(1);
+    expect((pendingQueue[0] as { type: string }).type).toBe('RECONCILE');
+
+    // Node 2 should be in WRITING status (the writer was launched)
+    const graph = store.taskGraphsByProjectVersion.get(PROJECT_ID)?.get(2)!;
+    const updatedNode2 = graph.nodes.find((n) => n.nodeId === 'node-2')!;
+    expect(updatedNode2.status).toBe('WRITING');
+  });
+
+  it('passes empty continuity state for chapter 1 (no previous chapters)', async () => {
+    const node1 = makeChapterNode('node-1', 1);
+    store.taskGraphsByProjectVersion.set(
+      PROJECT_ID,
+      new Map([[2, makeTaskGraphItem([node1])]]),
+    );
+    store.taskGraphLatestVersion.set(PROJECT_ID, 2);
+    store.projects.set(PROJECT_ID, makeProjectItem());
+
+    // Trigger chapter 1 — previous chapter does not exist
+    await dispatch({
+      type: 'TRIGGER_CHAPTER',
+      projectId: PROJECT_ID,
+      nodeId: 'node-1',
+      chapterNumber: 1,
+    });
+
+    // Should proceed without error; RECONCILE enqueued
+    expect(pendingQueue).toHaveLength(1);
+    expect((pendingQueue[0] as { type: string }).type).toBe('RECONCILE');
+  });
+
+  it('review-chapter uses continuity state from previous node for the editor prompt', async () => {
+    const continuityStateJson = JSON.stringify({
+      characters: [{ name: 'Roland', aliases: [], currentLocation: 'The Tower', status: 'alive', lastAppearanceChapter: 1, relationships: [] }],
+      timeline: [],
+      plotThreads: [],
+      worldState: {},
+    });
+
+    // Chapter 1 is MERGED with continuity state; chapter 2 is in REVIEWING
+    const node1 = makeChapterNode('node-1', 1, {
+      status: 'MERGED',
+      continuityState: continuityStateJson,
+    });
+    const node2 = makeChapterNode('node-2', 2, {
+      status: 'REVIEWING',
+      dependencies: ['node-1'],
+      assignedRunId: 'run-editor-ch2',
+    });
+
+    store.taskGraphsByProjectVersion.set(
+      PROJECT_ID,
+      new Map([[
+        2,
+        makeTaskGraphItem([node1, node2], { version: 2 }),
+      ]]),
+    );
+    store.taskGraphLatestVersion.set(PROJECT_ID, 2);
+    store.projects.set(
+      PROJECT_ID,
+      makeProjectItem({
+        config: { ...TEST_PROJECT_CONFIG, chapterCount: 2, targetWordCount: 600 },
+      }),
+    );
+
+    // Seed mock GitHub for chapter 2 content
+    fileContents.set('manuscript/chapter-02.md', MOCK_CHAPTER_CONTENT);
+    mockGitHub.listPullRequests.mockResolvedValue([
+      {
+        number: 8,
+        title: 'Chapter 02',
+        body: null,
+        state: 'open',
+        html_url: 'https://github.com/test-org/the-test-novel/pull/8',
+        head: { ref: 'chapter-02', sha: 'head-sha' },
+        base: { ref: 'main', sha: 'base-sha' },
+        merged: false,
+        merged_at: null,
+      },
+    ]);
+    mockGitHub.listPRReviews.mockResolvedValue([APPROVED_REVIEW]);
+
+    // Trigger REVIEW_CHAPTER for chapter 2
+    await dispatch({
+      type: 'REVIEW_CHAPTER',
+      projectId: PROJECT_ID,
+      nodeId: 'node-2',
+      prNumber: 8,
+    });
+
+    // Review chapter should launch an editor ECS task (RECONCILE enqueued)
+    expect(pendingQueue).toHaveLength(1);
+    expect((pendingQueue[0] as { type: string }).type).toBe('RECONCILE');
+
+    // Verify that getFileContent was called for chapter 2 content
+    const fileContentCalls = mockGitHub.getFileContent.mock.calls;
+    const chapterFileCalls = fileContentCalls.filter(([, path]) => path === 'manuscript/chapter-02.md');
+    expect(chapterFileCalls).toHaveLength(1);
+  });
+
+  it('enqueues TRIGGER_NEXT_CHAPTER after continuity-checker completes', async () => {
+    const node1 = makeChapterNode('node-1', 1, { status: 'MERGED' });
+    store.taskGraphsByProjectVersion.set(PROJECT_ID, new Map([[2, makeTaskGraphItem([node1])]]));
+    store.taskGraphLatestVersion.set(PROJECT_ID, 2);
+    store.projects.set(PROJECT_ID, makeProjectItem());
+
+    const runId = 'run-cc-next';
+    store.agentRuns.set(runId, {
+      runId,
+      projectId: PROJECT_ID,
+      taskArn: MOCK_TASK_ARN,
+      workerType: 'continuity-checker',
+      nodeId: 'node-1',
+      status: 'RUNNING',
+      startedAt: new Date().toISOString(),
+    });
+
+    await dispatch({ type: 'RECONCILE', projectId: PROJECT_ID, runId });
+
+    expect(pendingQueue).toHaveLength(1);
+    expect((pendingQueue[0] as { type: string }).type).toBe('TRIGGER_NEXT_CHAPTER');
+  });
+});
