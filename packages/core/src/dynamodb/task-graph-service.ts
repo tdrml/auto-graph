@@ -45,6 +45,7 @@ export class TaskGraphService {
     status: TaskNodeStatus,
     assignedRunId?: string,
     revisionRound?: number,
+    wordCount?: number,
   ): Promise<void> {
     const graph = await this._getByVersion(projectId, version);
     if (graph === undefined) {
@@ -59,6 +60,9 @@ export class TaskGraphService {
       }
       if (revisionRound !== undefined) {
         updated.revisionRound = revisionRound;
+      }
+      if (wordCount !== undefined) {
+        updated.wordCount = wordCount;
       }
       return updated;
     });
