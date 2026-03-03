@@ -98,4 +98,20 @@ export class ProjectService {
       }),
     );
   }
+
+  async updateRepo(projectId: string, repoUrl: string, status: ProjectStatus): Promise<void> {
+    await this.client.send(
+      new UpdateCommand({
+        TableName: this.tableName,
+        Key: { projectId },
+        UpdateExpression: 'SET repoUrl = :repoUrl, #status = :status, updatedAt = :updatedAt',
+        ExpressionAttributeNames: { '#status': 'status' },
+        ExpressionAttributeValues: {
+          ':repoUrl': repoUrl,
+          ':status': status,
+          ':updatedAt': new Date().toISOString(),
+        },
+      }),
+    );
+  }
 }
