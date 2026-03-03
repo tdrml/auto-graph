@@ -44,6 +44,7 @@ export class TaskGraphService {
     nodeId: string,
     status: TaskNodeStatus,
     assignedRunId?: string,
+    revisionRound?: number,
   ): Promise<void> {
     const graph = await this._getByVersion(projectId, version);
     if (graph === undefined) {
@@ -55,6 +56,9 @@ export class TaskGraphService {
       const updated: TaskNode = { ...n, status };
       if (assignedRunId !== undefined) {
         updated.assignedRunId = assignedRunId;
+      }
+      if (revisionRound !== undefined) {
+        updated.revisionRound = revisionRound;
       }
       return updated;
     });

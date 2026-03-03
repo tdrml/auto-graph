@@ -164,6 +164,34 @@ describe('TaskGraphService.updateNodeStatus', () => {
     const updated = nodes.find((n) => n.nodeId === 'node-1');
     expect(updated?.assignedRunId).toBe('run-abc');
   });
+
+  it('sets revisionRound when provided', async () => {
+    ddbMock.on(QueryCommand).resolves({ Items: [baseGraph] });
+    ddbMock.on(UpdateCommand).resolves({});
+
+    const svc = new TaskGraphService(client, prefix);
+    await svc.updateNodeStatus('proj-001', 1, 'node-1', 'REVISING', 'run-xyz', 2);
+
+    const updateCalls = ddbMock.commandCalls(UpdateCommand);
+    const nodes = updateCalls[0]!.args[0].input.ExpressionAttributeValues![':nodes'] as TaskNode[];
+    const updated = nodes.find((n) => n.nodeId === 'node-1');
+    expect(updated?.status).toBe('REVISING');
+    expect(updated?.assignedRunId).toBe('run-xyz');
+    expect(updated?.revisionRound).toBe(2);
+  });
+
+  it('does not modify revisionRound of other nodes', async () => {
+    ddbMock.on(QueryCommand).resolves({ Items: [baseGraph] });
+    ddbMock.on(UpdateCommand).resolves({});
+
+    const svc = new TaskGraphService(client, prefix);
+    await svc.updateNodeStatus('proj-001', 1, 'node-1', 'REVISING', undefined, 3);
+
+    const updateCalls = ddbMock.commandCalls(UpdateCommand);
+    const nodes = updateCalls[0]!.args[0].input.ExpressionAttributeValues![':nodes'] as TaskNode[];
+    const untouched = nodes.find((n) => n.nodeId === 'node-2');
+    expect(untouched?.revisionRound).toBe(0);
+  });
 });
 
 describe('TaskGraphService.updateNodeContinuityState', () => {
