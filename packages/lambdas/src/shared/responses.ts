@@ -16,6 +16,10 @@ export function badRequest(message: string): APIGatewayProxyResult {
   return jsonResponse(400, { error: message });
 }
 
+export function accepted(body: unknown): APIGatewayProxyResult {
+  return jsonResponse(202, body);
+}
+
 export function serverError(message: string): APIGatewayProxyResult {
   return jsonResponse(500, { error: message });
 }
