@@ -93,8 +93,8 @@ export class AutoGraphFunctions extends Construct {
       ECS_CLUSTER_ARN: compute.cluster.clusterArn,
       ECS_SUBNETS: Fn.join(',', vpc.privateSubnets.map((s) => s.subnetId)),
       ECS_SECURITY_GROUPS: compute.taskSecurityGroup.securityGroupId,
-      GITHUB_TOKEN: githubTokenSecret.secretValue.unsafeUnwrap(),
-      ANTHROPIC_API_KEY: anthropicApiKeySecret.secretValue.unsafeUnwrap(),
+      GITHUB_TOKEN_SECRET_ARN: githubTokenSecret.secretArn,
+      ANTHROPIC_API_KEY_SECRET_ARN: anthropicApiKeySecret.secretArn,
       GITHUB_ORG: githubOrg,
       ORCHESTRATION_REPO: orchestrationRepo,
       LOG_LEVEL: logLevel,
@@ -168,6 +168,8 @@ export class AutoGraphFunctions extends Construct {
 
     for (const fn of allFunctions) {
       this.grantPermissions(fn, database, queues, compute);
+      githubTokenSecret.grantRead(fn);
+      anthropicApiKeySecret.grantRead(fn);
     }
   }
 

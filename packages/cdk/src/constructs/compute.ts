@@ -78,7 +78,7 @@ export class ComputeCluster extends Construct {
         containerName: config.name,
         image: ecs.ContainerImage.fromEcrRepository(workersRepository),
         environment: {
-          TASK_TYPE: config.name,
+          WORKER_TYPE: config.name,
           TASK_TIMEOUT_MINUTES: String(config.timeoutMinutes),
         },
         secrets: {
