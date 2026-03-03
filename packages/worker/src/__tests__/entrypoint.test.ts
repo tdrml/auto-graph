@@ -5,6 +5,10 @@ vi.mock('../exec.js', () => ({
   spawn: vi.fn().mockReturnValue(0),
 }));
 
+vi.mock('node:child_process', () => ({
+  spawnSync: vi.fn().mockReturnValue({ status: 0 }),
+}));
+
 vi.mock('../workers/outliner.js', () => ({
   prepare: vi.fn().mockResolvedValue(undefined),
   finalize: vi.fn().mockResolvedValue(undefined),
@@ -35,6 +39,7 @@ vi.mock('../workers/continuity-checker.js', () => ({
   finalize: vi.fn().mockResolvedValue(undefined),
 }));
 
+import { spawnSync } from 'node:child_process';
 import { exec, spawn } from '../exec.js';
 import {
   parseEnv,
@@ -210,10 +215,12 @@ describe('configureGit', () => {
 // ---------------------------------------------------------------------------
 
 describe('authenticateGitHub', () => {
-  it('pipes the token to gh auth login', () => {
+  it('pipes the token to gh auth login via stdin', () => {
     authenticateGitHub('ghp_mytoken');
-    expect(vi.mocked(exec)).toHaveBeenCalledWith(
-      'echo "ghp_mytoken" | gh auth login --with-token',
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledWith(
+      'gh',
+      ['auth', 'login', '--with-token'],
+      { input: 'ghp_mytoken', stdio: ['pipe', 'inherit', 'inherit'] },
     );
   });
 });
@@ -223,10 +230,11 @@ describe('authenticateGitHub', () => {
 // ---------------------------------------------------------------------------
 
 describe('cloneRepo', () => {
-  it('clones the repository using the token-authenticated URL', () => {
+  it('clones the repository using the token-authenticated URL without shell interpolation', () => {
     cloneRepo('my-org', 'my-repo', 'ghp_tok', '/tmp/dest');
-    expect(vi.mocked(exec)).toHaveBeenCalledWith(
-      'git clone "https://x-access-token:ghp_tok@github.com/my-org/my-repo.git" "/tmp/dest"',
+    expect(vi.mocked(spawn)).toHaveBeenCalledWith(
+      'git',
+      ['clone', 'https://x-access-token:ghp_tok@github.com/my-org/my-repo.git', '/tmp/dest'],
     );
   });
 });

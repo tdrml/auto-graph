@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
 import type { WorkerEnv, WorkerModule } from './types.js';
 import { exec, spawn } from './exec.js';
 
@@ -61,12 +62,15 @@ export function configureGit(): void {
 }
 
 export function authenticateGitHub(token: string): void {
-  exec(`echo "${token}" | gh auth login --with-token`);
+  spawnSync('gh', ['auth', 'login', '--with-token'], {
+    input: token,
+    stdio: ['pipe', 'inherit', 'inherit'],
+  });
 }
 
 export function cloneRepo(org: string, repoName: string, token: string, destDir: string): void {
   const repoUrl = `https://x-access-token:${token}@github.com/${org}/${repoName}.git`;
-  exec(`git clone "${repoUrl}" "${destDir}"`);
+  spawn('git', ['clone', repoUrl, destDir]);
 }
 
 export function decodeSystemPrompt(base64Prompt: string): string {

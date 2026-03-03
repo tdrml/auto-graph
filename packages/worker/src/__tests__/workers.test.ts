@@ -5,7 +5,7 @@ vi.mock('../exec.js', () => ({
   spawn: vi.fn().mockReturnValue(0),
 }));
 
-import { exec } from '../exec.js';
+import { exec, spawn } from '../exec.js';
 import type { WorkerEnv } from '../types.js';
 import { prepare as outlinerPrepare, finalize as outlinerFinalize } from '../workers/outliner.js';
 import { prepare as plannerPrepare, finalize as plannerFinalize } from '../workers/planner.js';
@@ -72,11 +72,12 @@ describe('writer worker', () => {
     const env = { ...baseEnv, BRANCH_NAME: 'chapter-05', CHAPTER_NUMBER: '05' };
     await writerPrepare('/tmp/repo', env);
 
-    expect(vi.mocked(exec)).toHaveBeenCalledWith('git checkout -b "chapter-05"', {
+    expect(vi.mocked(spawn)).toHaveBeenCalledWith('git', ['checkout', '-b', 'chapter-05'], {
       cwd: '/tmp/repo',
     });
-    expect(vi.mocked(exec)).toHaveBeenCalledWith(
-      'git push --set-upstream origin "chapter-05"',
+    expect(vi.mocked(spawn)).toHaveBeenCalledWith(
+      'git',
+      ['push', '--set-upstream', 'origin', 'chapter-05'],
       { cwd: '/tmp/repo' },
     );
   });
@@ -91,15 +92,11 @@ describe('writer worker', () => {
     const env = { ...baseEnv, BRANCH_NAME: 'chapter-05', CHAPTER_NUMBER: '05' };
     await writerFinalize('/tmp/repo', env);
 
-    expect(vi.mocked(exec)).toHaveBeenCalledWith(
-      expect.stringContaining('gh pr create'),
+    expect(vi.mocked(spawn)).toHaveBeenCalledWith(
+      'gh',
+      expect.arrayContaining(['pr', 'create', '--title', 'Chapter 05', '--label', 'project:proj-001,chapter:05', '--head', 'chapter-05', '--base', 'main']),
       expect.objectContaining({ cwd: '/tmp/repo' }),
     );
-
-    const [cmdArg] = vi.mocked(exec).mock.calls[0]!;
-    expect(cmdArg).toContain('--label "project:proj-001,chapter:05"');
-    expect(cmdArg).toContain('--head "chapter-05"');
-    expect(cmdArg).toContain('--base main');
   });
 
   it('finalize throws when BRANCH_NAME is missing', async () => {
@@ -112,8 +109,11 @@ describe('writer worker', () => {
     const env = { ...baseEnv, BRANCH_NAME: 'chapter-03' };
     await writerFinalize('/tmp/repo', env);
 
-    const [cmdArg] = vi.mocked(exec).mock.calls[0]!;
-    expect(cmdArg).toContain('chapter:03');
+    expect(vi.mocked(spawn)).toHaveBeenCalledWith(
+      'gh',
+      expect.arrayContaining(['--label', 'project:proj-001,chapter:03']),
+      expect.objectContaining({ cwd: '/tmp/repo' }),
+    );
   });
 });
 
@@ -126,10 +126,10 @@ describe('editor worker', () => {
     const env = { ...baseEnv, BRANCH_NAME: 'chapter-03', PR_NUMBER: '7' };
     await editorPrepare('/tmp/repo', env);
 
-    expect(vi.mocked(exec)).toHaveBeenCalledWith('git fetch origin "chapter-03"', {
+    expect(vi.mocked(spawn)).toHaveBeenCalledWith('git', ['fetch', 'origin', 'chapter-03'], {
       cwd: '/tmp/repo',
     });
-    expect(vi.mocked(exec)).toHaveBeenCalledWith('git checkout "chapter-03"', {
+    expect(vi.mocked(spawn)).toHaveBeenCalledWith('git', ['checkout', 'chapter-03'], {
       cwd: '/tmp/repo',
     });
   });
@@ -144,12 +144,11 @@ describe('editor worker', () => {
     const env = { ...baseEnv, PR_NUMBER: '7' };
     await editorFinalize('/tmp/repo', env);
 
-    expect(vi.mocked(exec)).toHaveBeenCalledWith(
-      expect.stringContaining('gh pr review "7"'),
+    expect(vi.mocked(spawn)).toHaveBeenCalledWith(
+      'gh',
+      ['pr', 'review', '7', '--comment', '--body', 'Editorial review complete.'],
       expect.objectContaining({ cwd: '/tmp/repo' }),
     );
-    const [cmdArg] = vi.mocked(exec).mock.calls[0]!;
-    expect(cmdArg).toContain('--comment');
   });
 
   it('finalize throws when PR_NUMBER is missing', async () => {
