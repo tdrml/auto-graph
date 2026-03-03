@@ -17,10 +17,10 @@
   "dependencies": {
     "@auto-graph/core": "workspace:*",
     "@aws-sdk/client-ecs": "^3.0.0",
-    "@aws-sdk/client-sqs": "^3.0.0",
-    "@types/aws-lambda": "^8.10.0"
+    "@aws-sdk/client-sqs": "^3.0.0"
   },
   "devDependencies": {
+    "@types/aws-lambda": "^8.10.0",
     "aws-sdk-client-mock": "^4.0.0"
   }
 }
