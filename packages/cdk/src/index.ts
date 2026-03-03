@@ -1,5 +1,9 @@
 export { AutoGraphStack } from './stacks/auto-graph-stack.js';
+export { AutoGraphApi } from './constructs/api.js';
+export { ComputeCluster } from './constructs/compute.js';
 export { Database } from './constructs/database.js';
+export { AutoGraphFunctions } from './constructs/functions.js';
 export { Network } from './constructs/network.js';
 export { QueueConstruct } from './constructs/queue.js';
 export { Registry } from './constructs/registry.js';
+export { Secrets } from './constructs/secrets.js';

@@ -1,0 +1,96 @@
+import { Construct } from 'constructs';
+import * as ec2 from 'aws-cdk-lib/aws-ec2';
+import * as ecs from 'aws-cdk-lib/aws-ecs';
+import * as ecr from 'aws-cdk-lib/aws-ecr';
+import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
+
+export interface ComputeProps {
+  prefix: string;
+  vpc: ec2.Vpc;
+  workersRepository: ecr.Repository;
+  githubTokenSecret: secretsmanager.ISecret;
+  anthropicApiKeySecret: secretsmanager.ISecret;
+}
+
+interface TaskConfig {
+  name: string;
+  cpu: number;
+  memoryLimitMiB: number;
+  timeoutMinutes: number;
+}
+
+const TASK_CONFIGS: TaskConfig[] = [
+  { name: 'outliner', cpu: 1024, memoryLimitMiB: 4096, timeoutMinutes: 30 },
+  { name: 'planner', cpu: 512, memoryLimitMiB: 2048, timeoutMinutes: 15 },
+  { name: 'writer', cpu: 1024, memoryLimitMiB: 4096, timeoutMinutes: 30 },
+  { name: 'editor', cpu: 512, memoryLimitMiB: 2048, timeoutMinutes: 15 },
+  { name: 'reviser', cpu: 1024, memoryLimitMiB: 4096, timeoutMinutes: 30 },
+  { name: 'continuity-checker', cpu: 512, memoryLimitMiB: 2048, timeoutMinutes: 15 },
+];
+
+function toPascalCase(str: string): string {
+  return str
+    .split('-')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join('');
+}
+
+export class ComputeCluster extends Construct {
+  public readonly cluster: ecs.Cluster;
+  public readonly taskSecurityGroup: ec2.SecurityGroup;
+  public readonly taskDefinitions: Map<string, ecs.FargateTaskDefinition>;
+
+  constructor(scope: Construct, id: string, props: ComputeProps) {
+    super(scope, id);
+
+    const { prefix, vpc, workersRepository, githubTokenSecret, anthropicApiKeySecret } = props;
+
+    this.cluster = new ecs.Cluster(this, 'Cluster', {
+      clusterName: `${prefix}-cluster`,
+      vpc,
+      enableFargateCapacityProviders: true,
+    });
+
+    this.taskSecurityGroup = new ec2.SecurityGroup(this, 'TaskSecurityGroup', {
+      vpc,
+      description: 'Security group for ECS worker tasks',
+      allowAllOutbound: true,
+    });
+
+    this.taskDefinitions = new Map();
+
+    for (const config of TASK_CONFIGS) {
+      const taskDef = new ecs.FargateTaskDefinition(
+        this,
+        `${toPascalCase(config.name)}TaskDef`,
+        {
+          family: `${prefix}-${config.name}`,
+          cpu: config.cpu,
+          memoryLimitMiB: config.memoryLimitMiB,
+        },
+      );
+
+      // Grant read access to secrets for the task role (runtime access by container code)
+      githubTokenSecret.grantRead(taskDef.taskRole);
+      anthropicApiKeySecret.grantRead(taskDef.taskRole);
+
+      taskDef.addContainer(toPascalCase(config.name), {
+        containerName: config.name,
+        image: ecs.ContainerImage.fromEcrRepository(workersRepository),
+        environment: {
+          WORKER_TYPE: config.name,
+          TASK_TIMEOUT_MINUTES: String(config.timeoutMinutes),
+        },
+        secrets: {
+          GITHUB_TOKEN: ecs.Secret.fromSecretsManager(githubTokenSecret),
+          ANTHROPIC_API_KEY: ecs.Secret.fromSecretsManager(anthropicApiKeySecret),
+        },
+        logging: ecs.LogDrivers.awsLogs({
+          streamPrefix: config.name,
+        }),
+      });
+
+      this.taskDefinitions.set(config.name, taskDef);
+    }
+  }
+}
