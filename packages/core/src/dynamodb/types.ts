@@ -45,6 +45,7 @@ export interface TaskNode {
   title: string;
   status: TaskNodeStatus;
   assignedRunId?: string;
+  issueNumber?: number;
   wordCount?: number;
   continuityState?: string;
   dependencies: string[];
