@@ -1,0 +1,423 @@
+import { ulid } from 'ulid';
+import {
+  createDynamoClient,
+  ProjectService,
+  TaskGraphService,
+  AgentRunService,
+  RepoLockService,
+  createGitHubClient,
+  enqueue,
+  validateWordCount,
+} from '@auto-graph/core';
+import type { TaskNode, TaskGraphEdge } from '@auto-graph/core';
+import { withSQSHandler, getECSTaskStatus } from '../shared/index.js';
+
+// ---------------------------------------------------------------------------
+// Parser for outline/task-graph.json produced by the planner ECS task
+// ---------------------------------------------------------------------------
+
+interface TaskGraphChapter {
+  number: number;
+  title: string;
+  dependencies: number[];
+}
+
+interface TaskGraphJson {
+  chapters: TaskGraphChapter[];
+}
+
+function parseTaskGraphJson(content: string): { nodes: TaskNode[]; edges: TaskGraphEdge[] } {
+  const raw = JSON.parse(content) as TaskGraphJson;
+
+  if (!Array.isArray(raw.chapters)) {
+    throw new Error('task-graph.json must have a "chapters" array');
+  }
+
+  // Assign a nodeId to each chapter
+  const chapterToNodeId = new Map<number, string>();
+  for (const chapter of raw.chapters) {
+    chapterToNodeId.set(chapter.number, ulid());
+  }
+
+  const nodes: TaskNode[] = raw.chapters.map((chapter) => ({
+    nodeId: chapterToNodeId.get(chapter.number)!,
+    chapterNumber: chapter.number,
+    title: chapter.title,
+    status: 'PENDING' as const,
+    dependencies: (chapter.dependencies ?? []).map((depNum) => {
+      const depNodeId = chapterToNodeId.get(depNum);
+      if (depNodeId === undefined) {
+        throw new Error(`Chapter ${chapter.number} depends on unknown chapter ${depNum}`);
+      }
+      return depNodeId;
+    }),
+    revisionRound: 0,
+  }));
+
+  const edges: TaskGraphEdge[] = [];
+  for (const chapter of raw.chapters) {
+    const toNodeId = chapterToNodeId.get(chapter.number)!;
+    for (const depNum of chapter.dependencies ?? []) {
+      const fromNodeId = chapterToNodeId.get(depNum)!;
+      edges.push({ from: fromNodeId, to: toNodeId });
+    }
+  }
+
+  return { nodes, edges };
+}
+
+// ---------------------------------------------------------------------------
+// Handler
+// ---------------------------------------------------------------------------
+
+export const handler = withSQSHandler(async (workItem, context) => {
+  const { logger, config } = context;
+
+  if (workItem.type !== 'RECONCILE') {
+    logger.warn('Unexpected work item type', { type: workItem.type });
+    return;
+  }
+
+  const { projectId, runId } = workItem;
+
+  const dynamoClient = createDynamoClient(config.AWS_REGION);
+  const projectService = new ProjectService(dynamoClient, config.DYNAMODB_TABLE_PREFIX);
+  const taskGraphService = new TaskGraphService(dynamoClient, config.DYNAMODB_TABLE_PREFIX);
+  const agentRunService = new AgentRunService(dynamoClient, config.DYNAMODB_TABLE_PREFIX);
+  const repoLockService = new RepoLockService(dynamoClient, config.DYNAMODB_TABLE_PREFIX);
+
+  const agentRun = await agentRunService.get(runId);
+  if (!agentRun) {
+    throw new Error(`Agent run not found: ${runId}`);
+  }
+
+  const taskStatus = await getECSTaskStatus(agentRun.taskArn, config.ECS_CLUSTER_ARN, config);
+
+  // Task is still running — re-enqueue RECONCILE with 30-second delay for polling
+  if (taskStatus.status !== 'STOPPED') {
+    await enqueue(
+      config.SQS_QUEUE_URL_PREFIX,
+      { type: 'RECONCILE', projectId, runId },
+      { delaySeconds: 30 },
+    );
+    logger.info('Task still running, re-enqueued RECONCILE', {
+      projectId,
+      runId,
+      status: taskStatus.status,
+    });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const exitCode = taskStatus.exitCode ?? -1;
+
+  // ---------------------------------------------------------------------------
+  // Failure path
+  // ---------------------------------------------------------------------------
+  if (exitCode !== 0) {
+    const errorMessage = `ECS task exited with code ${exitCode}`;
+
+    await agentRunService.updateStatus(runId, 'FAILED', {
+      completedAt: now,
+      exitCode,
+      errorMessage,
+    });
+
+    const project = await projectService.get(projectId);
+    if (project) {
+      await repoLockService.release(project.repoName);
+
+      if (agentRun.nodeId !== undefined) {
+        const taskGraph = await taskGraphService.getLatest(projectId);
+        if (taskGraph) {
+          await taskGraphService.updateNodeStatus(
+            projectId,
+            taskGraph.version,
+            agentRun.nodeId,
+            'FAILED',
+          );
+
+          const node = taskGraph.nodes.find((n) => n.nodeId === agentRun.nodeId);
+          if (node?.issueNumber !== undefined) {
+            const github = createGitHubClient(config.GITHUB_TOKEN, logger);
+            const repo = { owner: config.GITHUB_ORG, repo: project.repoName };
+            const commentBody = [
+              `## Task Failed`,
+              '',
+              `The \`${agentRun.workerType}\` agent run \`${runId}\` failed.`,
+              '',
+              `**Exit code**: ${exitCode}`,
+              `**Error**: ${errorMessage}`,
+            ].join('\n');
+            await github.addPRComment(repo, node.issueNumber, commentBody);
+          }
+        }
+      }
+    }
+
+    logger.info('Agent run failed', { projectId, runId, exitCode, workerType: agentRun.workerType });
+    return;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Success path
+  // ---------------------------------------------------------------------------
+
+  await agentRunService.updateStatus(runId, 'SUCCEEDED', {
+    completedAt: now,
+    exitCode: 0,
+  });
+
+  const project = await projectService.get(projectId);
+  if (!project) {
+    throw new Error(`Project not found: ${projectId}`);
+  }
+
+  await repoLockService.release(project.repoName);
+
+  const github = createGitHubClient(config.GITHUB_TOKEN, logger);
+  const repo = { owner: config.GITHUB_ORG, repo: project.repoName };
+
+  switch (agentRun.workerType) {
+    case 'outliner': {
+      // Create an initial task graph placeholder so the system knows outlining is done
+      await taskGraphService.create({
+        projectId,
+        version: 1,
+        nodes: [],
+        edges: [],
+        createdAt: now,
+      });
+
+      await enqueue(config.SQS_QUEUE_URL_PREFIX, { type: 'PLAN_CHAPTERS', projectId });
+
+      logger.info('Outliner succeeded, enqueued PLAN_CHAPTERS', { projectId, runId });
+      break;
+    }
+
+    case 'planner': {
+      // Read outline/task-graph.json produced by the planner and create full task graph in DynamoDB
+      const taskGraphFile = await github.getFileContent(
+        repo,
+        'outline/task-graph.json',
+        'main',
+      );
+      const taskGraphContent = Buffer.from(taskGraphFile.content, 'base64').toString('utf-8');
+      const { nodes, edges } = parseTaskGraphJson(taskGraphContent);
+
+      const existingGraph = await taskGraphService.getLatest(projectId);
+      const version = existingGraph !== undefined ? existingGraph.version + 1 : 1;
+
+      await taskGraphService.create({
+        projectId,
+        version,
+        nodes,
+        edges,
+        createdAt: now,
+      });
+
+      await enqueue(config.SQS_QUEUE_URL_PREFIX, { type: 'CREATE_ISSUES', projectId });
+
+      logger.info('Planner succeeded, enqueued CREATE_ISSUES', {
+        projectId,
+        runId,
+        chapterCount: nodes.length,
+      });
+      break;
+    }
+
+    case 'writer': {
+      const nodeId = agentRun.nodeId;
+      if (!nodeId) throw new Error(`Writer run ${runId} missing nodeId`);
+
+      const taskGraph = await taskGraphService.getLatest(projectId);
+      if (!taskGraph) throw new Error(`Task graph not found for project: ${projectId}`);
+
+      const node = taskGraph.nodes.find((n) => n.nodeId === nodeId);
+      if (!node) throw new Error(`Node not found: ${nodeId}`);
+
+      const paddedChapter = String(node.chapterNumber).padStart(2, '0');
+      const branchName = `chapter-${paddedChapter}`;
+
+      const prs = await github.listPullRequests(repo, branchName);
+      if (prs.length === 0) throw new Error(`No open PR found for branch: ${branchName}`);
+      const pr = prs[0]!;
+
+      // Fetch chapter content from the branch
+      const chapterFile = await github.getFileContent(
+        repo,
+        `manuscript/chapter-${paddedChapter}.md`,
+        branchName,
+      );
+      const chapterText = Buffer.from(chapterFile.content, 'base64').toString('utf-8');
+
+      const wordCountTarget = Math.floor(
+        project.config.targetWordCount / project.config.chapterCount,
+      );
+      const tolerance = 0.1;
+      const { valid, wordCount } = validateWordCount(chapterText, {
+        min: Math.floor(wordCountTarget * (1 - tolerance)),
+        max: Math.ceil(wordCountTarget * (1 + tolerance)),
+      });
+
+      if (valid) {
+        await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+          type: 'REVIEW_CHAPTER',
+          projectId,
+          nodeId,
+          prNumber: pr.number,
+        });
+        logger.info('Writer succeeded, word count valid, enqueued REVIEW_CHAPTER', {
+          projectId,
+          runId,
+          nodeId,
+          wordCount,
+          prNumber: pr.number,
+        });
+      } else {
+        await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+          type: 'TRIGGER_CHAPTER',
+          projectId,
+          nodeId,
+          chapterNumber: node.chapterNumber,
+        });
+        logger.info('Writer succeeded but word count invalid, re-enqueued TRIGGER_CHAPTER', {
+          projectId,
+          runId,
+          nodeId,
+          wordCount,
+          wordCountTarget,
+        });
+      }
+      break;
+    }
+
+    case 'editor': {
+      const nodeId = agentRun.nodeId;
+      if (!nodeId) throw new Error(`Editor run ${runId} missing nodeId`);
+
+      const taskGraph = await taskGraphService.getLatest(projectId);
+      if (!taskGraph) throw new Error(`Task graph not found for project: ${projectId}`);
+
+      const node = taskGraph.nodes.find((n) => n.nodeId === nodeId);
+      if (!node) throw new Error(`Node not found: ${nodeId}`);
+
+      const paddedChapter = String(node.chapterNumber).padStart(2, '0');
+      const branchName = `chapter-${paddedChapter}`;
+
+      const prs = await github.listPullRequests(repo, branchName);
+      if (prs.length === 0) throw new Error(`No open PR found for branch: ${branchName}`);
+      const pr = prs[0]!;
+
+      const reviews = await github.listPRReviews(repo, pr.number);
+      // Find the most recent actionable review
+      const actionableReviews = reviews.filter(
+        (r) => r.state === 'APPROVED' || r.state === 'CHANGES_REQUESTED',
+      );
+      const latestReview = actionableReviews[actionableReviews.length - 1];
+
+      if (latestReview?.state === 'APPROVED') {
+        await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+          type: 'MERGE_CHAPTER',
+          projectId,
+          nodeId,
+          prNumber: pr.number,
+        });
+        logger.info('Editor approved, enqueued MERGE_CHAPTER', {
+          projectId,
+          runId,
+          nodeId,
+          prNumber: pr.number,
+        });
+      } else {
+        const reviewComments =
+          latestReview?.body && latestReview.body.length > 0
+            ? latestReview.body
+            : 'Changes requested by editor review.';
+        const revisionRound = node.revisionRound + 1;
+
+        await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+          type: 'REVISE_CHAPTER',
+          projectId,
+          nodeId,
+          prNumber: pr.number,
+          reviewComments,
+          revisionRound,
+        });
+        logger.info('Editor requested changes, enqueued REVISE_CHAPTER', {
+          projectId,
+          runId,
+          nodeId,
+          prNumber: pr.number,
+          revisionRound,
+        });
+      }
+      break;
+    }
+
+    case 'reviser': {
+      const nodeId = agentRun.nodeId;
+      if (!nodeId) throw new Error(`Reviser run ${runId} missing nodeId`);
+
+      const taskGraph = await taskGraphService.getLatest(projectId);
+      if (!taskGraph) throw new Error(`Task graph not found for project: ${projectId}`);
+
+      const node = taskGraph.nodes.find((n) => n.nodeId === nodeId);
+      if (!node) throw new Error(`Node not found: ${nodeId}`);
+
+      const paddedChapter = String(node.chapterNumber).padStart(2, '0');
+      const branchName = `chapter-${paddedChapter}`;
+
+      const prs = await github.listPullRequests(repo, branchName);
+      if (prs.length === 0) throw new Error(`No open PR found for branch: ${branchName}`);
+      const pr = prs[0]!;
+
+      await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+        type: 'REVIEW_CHAPTER',
+        projectId,
+        nodeId,
+        prNumber: pr.number,
+      });
+      logger.info('Reviser succeeded, enqueued REVIEW_CHAPTER', {
+        projectId,
+        runId,
+        nodeId,
+        prNumber: pr.number,
+      });
+      break;
+    }
+
+    case 'continuity-checker': {
+      const nodeId = agentRun.nodeId;
+      if (!nodeId) throw new Error(`Continuity-checker run ${runId} missing nodeId`);
+
+      const stateFile = await github.getFileContent(repo, 'continuity/state.json', 'main');
+      const stateContent = Buffer.from(stateFile.content, 'base64').toString('utf-8');
+
+      const taskGraph = await taskGraphService.getLatest(projectId);
+      if (!taskGraph) throw new Error(`Task graph not found for project: ${projectId}`);
+
+      await taskGraphService.updateNodeContinuityState(
+        projectId,
+        taskGraph.version,
+        nodeId,
+        stateContent,
+      );
+
+      await enqueue(config.SQS_QUEUE_URL_PREFIX, { type: 'TRIGGER_NEXT_CHAPTER', projectId });
+
+      logger.info('Continuity checker succeeded, enqueued TRIGGER_NEXT_CHAPTER', {
+        projectId,
+        runId,
+        nodeId,
+      });
+      break;
+    }
+  }
+
+  logger.info('Reconcile complete', {
+    projectId,
+    runId,
+    workerType: agentRun.workerType,
+  });
+});

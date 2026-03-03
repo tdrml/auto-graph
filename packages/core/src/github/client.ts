@@ -11,6 +11,8 @@ import type {
   MergeResult,
   PRFile,
   PRResult,
+  PRReview,
+  PRReviewState,
   ProjectConfig,
   RepoRef,
 } from './types.js';
@@ -428,6 +430,53 @@ export class GitHubClient {
       ...(sha !== undefined ? { sha } : {}),
       ...(branch !== undefined ? { branch } : {}),
     });
+  }
+
+  async listPullRequests(
+    repo: RepoRef,
+    head?: string,
+    correlationId?: string,
+  ): Promise<PRResult[]> {
+    const log = correlationId ? this.logger.withCorrelationId(correlationId) : this.logger;
+    log.info('github.listPullRequests', { ...repo, head });
+    const { data } = await this.octokit.pulls.list({
+      owner: repo.owner,
+      repo: repo.repo,
+      state: 'open',
+      ...(head !== undefined ? { head: `${repo.owner}:${head}` } : {}),
+    });
+    return data.map((pr) => ({
+      number: pr.number,
+      title: pr.title,
+      body: pr.body ?? null,
+      state: pr.state,
+      html_url: pr.html_url,
+      head: { ref: pr.head.ref, sha: pr.head.sha },
+      base: { ref: pr.base.ref, sha: pr.base.sha },
+      merged: pr.merged ?? false,
+      merged_at: pr.merged_at ?? null,
+    }));
+  }
+
+  async listPRReviews(
+    repo: RepoRef,
+    prNumber: number,
+    correlationId?: string,
+  ): Promise<PRReview[]> {
+    const log = correlationId ? this.logger.withCorrelationId(correlationId) : this.logger;
+    log.info('github.listPRReviews', { ...repo, prNumber });
+    const { data } = await this.octokit.pulls.listReviews({
+      owner: repo.owner,
+      repo: repo.repo,
+      pull_number: prNumber,
+    });
+    return data.map((review) => ({
+      id: review.id,
+      state: review.state as PRReviewState,
+      body: review.body,
+      submitted_at: review.submitted_at ?? null,
+      user: review.user ? { login: review.user.login } : null,
+    }));
   }
 
   async createBranch(
