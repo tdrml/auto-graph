@@ -1,0 +1,205 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.mock('../exec.js', () => ({
+  exec: vi.fn(),
+  spawn: vi.fn().mockReturnValue(0),
+}));
+
+import { exec } from '../exec.js';
+import type { WorkerEnv } from '../types.js';
+import { prepare as outlinerPrepare, finalize as outlinerFinalize } from '../workers/outliner.js';
+import { prepare as plannerPrepare, finalize as plannerFinalize } from '../workers/planner.js';
+import { prepare as writerPrepare, finalize as writerFinalize } from '../workers/writer.js';
+import { prepare as editorPrepare, finalize as editorFinalize } from '../workers/editor.js';
+import { prepare as reviserPrepare, finalize as reviserFinalize } from '../workers/reviser.js';
+import {
+  prepare as continuityPrepare,
+  finalize as continuityFinalize,
+} from '../workers/continuity-checker.js';
+
+const baseEnv: WorkerEnv = {
+  SYSTEM_PROMPT: Buffer.from('test prompt').toString('base64'),
+  REPO_NAME: 'my-novel',
+  GITHUB_TOKEN: 'ghp_test',
+  ANTHROPIC_API_KEY: 'sk-ant-test',
+  GITHUB_ORG: 'test-org',
+  WORKER_TYPE: 'writer',
+  PROJECT_ID: 'proj-001',
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+// ---------------------------------------------------------------------------
+// Outliner worker
+// ---------------------------------------------------------------------------
+
+describe('outliner worker', () => {
+  it('prepare does nothing', async () => {
+    await outlinerPrepare('/tmp/repo', baseEnv);
+    expect(vi.mocked(exec)).not.toHaveBeenCalled();
+  });
+
+  it('finalize does nothing', async () => {
+    await outlinerFinalize('/tmp/repo', baseEnv);
+    expect(vi.mocked(exec)).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Planner worker
+// ---------------------------------------------------------------------------
+
+describe('planner worker', () => {
+  it('prepare does nothing', async () => {
+    await plannerPrepare('/tmp/repo', baseEnv);
+    expect(vi.mocked(exec)).not.toHaveBeenCalled();
+  });
+
+  it('finalize does nothing', async () => {
+    await plannerFinalize('/tmp/repo', baseEnv);
+    expect(vi.mocked(exec)).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Writer worker
+// ---------------------------------------------------------------------------
+
+describe('writer worker', () => {
+  it('prepare creates the chapter branch and pushes it', async () => {
+    const env = { ...baseEnv, BRANCH_NAME: 'chapter-05', CHAPTER_NUMBER: '05' };
+    await writerPrepare('/tmp/repo', env);
+
+    expect(vi.mocked(exec)).toHaveBeenCalledWith('git checkout -b "chapter-05"', {
+      cwd: '/tmp/repo',
+    });
+    expect(vi.mocked(exec)).toHaveBeenCalledWith(
+      'git push --set-upstream origin "chapter-05"',
+      { cwd: '/tmp/repo' },
+    );
+  });
+
+  it('prepare throws when BRANCH_NAME is missing', async () => {
+    await expect(writerPrepare('/tmp/repo', baseEnv)).rejects.toThrow(
+      'BRANCH_NAME is required for the writer worker',
+    );
+  });
+
+  it('finalize creates a PR with correct labels', async () => {
+    const env = { ...baseEnv, BRANCH_NAME: 'chapter-05', CHAPTER_NUMBER: '05' };
+    await writerFinalize('/tmp/repo', env);
+
+    expect(vi.mocked(exec)).toHaveBeenCalledWith(
+      expect.stringContaining('gh pr create'),
+      expect.objectContaining({ cwd: '/tmp/repo' }),
+    );
+
+    const [cmdArg] = vi.mocked(exec).mock.calls[0]!;
+    expect(cmdArg).toContain('--label "project:proj-001,chapter:05"');
+    expect(cmdArg).toContain('--head "chapter-05"');
+    expect(cmdArg).toContain('--base main');
+  });
+
+  it('finalize throws when BRANCH_NAME is missing', async () => {
+    await expect(writerFinalize('/tmp/repo', baseEnv)).rejects.toThrow(
+      'BRANCH_NAME is required for the writer worker',
+    );
+  });
+
+  it('finalize derives chapter number from branch name when CHAPTER_NUMBER missing', async () => {
+    const env = { ...baseEnv, BRANCH_NAME: 'chapter-03' };
+    await writerFinalize('/tmp/repo', env);
+
+    const [cmdArg] = vi.mocked(exec).mock.calls[0]!;
+    expect(cmdArg).toContain('chapter:03');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Editor worker
+// ---------------------------------------------------------------------------
+
+describe('editor worker', () => {
+  it('prepare fetches and checks out the chapter branch', async () => {
+    const env = { ...baseEnv, BRANCH_NAME: 'chapter-03', PR_NUMBER: '7' };
+    await editorPrepare('/tmp/repo', env);
+
+    expect(vi.mocked(exec)).toHaveBeenCalledWith('git fetch origin "chapter-03"', {
+      cwd: '/tmp/repo',
+    });
+    expect(vi.mocked(exec)).toHaveBeenCalledWith('git checkout "chapter-03"', {
+      cwd: '/tmp/repo',
+    });
+  });
+
+  it('prepare throws when BRANCH_NAME is missing', async () => {
+    await expect(editorPrepare('/tmp/repo', baseEnv)).rejects.toThrow(
+      'BRANCH_NAME is required for the editor worker',
+    );
+  });
+
+  it('finalize submits a PR review comment', async () => {
+    const env = { ...baseEnv, PR_NUMBER: '7' };
+    await editorFinalize('/tmp/repo', env);
+
+    expect(vi.mocked(exec)).toHaveBeenCalledWith(
+      expect.stringContaining('gh pr review "7"'),
+      expect.objectContaining({ cwd: '/tmp/repo' }),
+    );
+    const [cmdArg] = vi.mocked(exec).mock.calls[0]!;
+    expect(cmdArg).toContain('--comment');
+  });
+
+  it('finalize throws when PR_NUMBER is missing', async () => {
+    await expect(editorFinalize('/tmp/repo', baseEnv)).rejects.toThrow(
+      'PR_NUMBER is required for the editor worker',
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Reviser worker
+// ---------------------------------------------------------------------------
+
+describe('reviser worker', () => {
+  it('prepare fetches and checks out the chapter branch', async () => {
+    const env = { ...baseEnv, BRANCH_NAME: 'chapter-02', PR_NUMBER: '5' };
+    await reviserPrepare('/tmp/repo', env);
+
+    expect(vi.mocked(exec)).toHaveBeenCalledWith('git fetch origin "chapter-02"', {
+      cwd: '/tmp/repo',
+    });
+    expect(vi.mocked(exec)).toHaveBeenCalledWith('git checkout "chapter-02"', {
+      cwd: '/tmp/repo',
+    });
+  });
+
+  it('prepare throws when BRANCH_NAME is missing', async () => {
+    await expect(reviserPrepare('/tmp/repo', baseEnv)).rejects.toThrow(
+      'BRANCH_NAME is required for the reviser worker',
+    );
+  });
+
+  it('finalize does nothing', async () => {
+    await reviserFinalize('/tmp/repo', baseEnv);
+    expect(vi.mocked(exec)).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Continuity-checker worker
+// ---------------------------------------------------------------------------
+
+describe('continuity-checker worker', () => {
+  it('prepare does nothing', async () => {
+    await continuityPrepare('/tmp/repo', baseEnv);
+    expect(vi.mocked(exec)).not.toHaveBeenCalled();
+  });
+
+  it('finalize does nothing', async () => {
+    await continuityFinalize('/tmp/repo', baseEnv);
+    expect(vi.mocked(exec)).not.toHaveBeenCalled();
+  });
+});
