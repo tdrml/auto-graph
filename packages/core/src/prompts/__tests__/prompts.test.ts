@@ -1,0 +1,575 @@
+import { describe, it, expect } from 'vitest';
+import { buildOutlinerPrompt } from '../outliner.js';
+import { buildPlannerPrompt } from '../planner.js';
+import { buildWriterPrompt } from '../writer.js';
+import { buildEditorPrompt } from '../editor.js';
+import { buildReviserPrompt } from '../reviser.js';
+import { buildContinuityCheckerPrompt } from '../continuity-checker.js';
+import { buildSharedPreamble, GUARD_RAILS, CLI_INSTRUCTIONS, REPO_CONVENTIONS } from '../shared.js';
+import { ProjectType } from '../../config/schemas.js';
+import type { ContinuityState } from '../../writing/types.js';
+import type { Style } from '../../config/types.js';
+
+// ---------------------------------------------------------------------------
+// Shared fixtures
+// ---------------------------------------------------------------------------
+
+const testStyle: Style = {
+  voice: 'literary',
+  tense: 'past',
+  pov: 'third-limited',
+};
+
+const baseContinuityState: ContinuityState = {
+  characters: [
+    {
+      name: 'Alice',
+      aliases: ['Al'],
+      currentLocation: 'Forest',
+      status: 'alive',
+      lastAppearanceChapter: 1,
+      relationships: ['Bob'],
+    },
+  ],
+  timeline: [{ chapterNumber: 1, events: ['Alice enters the forest'] }],
+  plotThreads: [
+    {
+      threadId: 'thread-1',
+      title: 'The Quest',
+      status: 'open',
+      introducedChapter: 1,
+      lastMentionedChapter: 1,
+      keyEvents: ['Quest begins'],
+    },
+  ],
+  worldState: { weather: 'overcast' },
+};
+
+// ---------------------------------------------------------------------------
+// shared.ts
+// ---------------------------------------------------------------------------
+
+describe('buildSharedPreamble', () => {
+  it('returns a non-empty string', () => {
+    const result = buildSharedPreamble();
+    expect(result.length).toBeGreaterThan(0);
+  });
+
+  it('includes guard rails section', () => {
+    const result = buildSharedPreamble();
+    expect(result).toContain('Guard Rails');
+  });
+
+  it('includes CLI instructions section', () => {
+    const result = buildSharedPreamble();
+    expect(result).toContain('Claude Code CLI');
+  });
+
+  it('includes repo conventions section', () => {
+    const result = buildSharedPreamble();
+    expect(result).toContain('Repository Conventions');
+  });
+
+  it('GUARD_RAILS export contains prose-files-only constraint', () => {
+    expect(GUARD_RAILS).toContain('manuscript/');
+    expect(GUARD_RAILS).toContain('outline/');
+    expect(GUARD_RAILS).toContain('notes/');
+  });
+
+  it('CLI_INSTRUCTIONS export mentions git workflow', () => {
+    expect(CLI_INSTRUCTIONS).toContain('git add');
+    expect(CLI_INSTRUCTIONS).toContain('commit');
+    expect(CLI_INSTRUCTIONS).toContain('push');
+  });
+
+  it('REPO_CONVENTIONS export mentions chapter file path convention', () => {
+    expect(REPO_CONVENTIONS).toContain('manuscript/chapter-NN.md');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildOutlinerPrompt
+// ---------------------------------------------------------------------------
+
+describe('buildOutlinerPrompt', () => {
+  const params = {
+    title: 'The Lost City',
+    premise: 'An archaeologist discovers a hidden civilisation beneath the Sahara.',
+    genre: 'Adventure',
+    projectType: ProjectType.NOVEL,
+    targetWordCount: 80000,
+    chapterCount: 20,
+    style: testStyle,
+  };
+
+  it('returns a non-empty string', () => {
+    const result = buildOutlinerPrompt(params);
+    expect(result.length).toBeGreaterThan(0);
+  });
+
+  it('includes the project title', () => {
+    const result = buildOutlinerPrompt(params);
+    expect(result).toContain('The Lost City');
+  });
+
+  it('includes the premise', () => {
+    const result = buildOutlinerPrompt(params);
+    expect(result).toContain('An archaeologist discovers a hidden civilisation beneath the Sahara.');
+  });
+
+  it('includes the genre', () => {
+    const result = buildOutlinerPrompt(params);
+    expect(result).toContain('Adventure');
+  });
+
+  it('includes the target word count', () => {
+    const result = buildOutlinerPrompt(params);
+    expect(result).toContain('80,000');
+  });
+
+  it('includes the chapter count', () => {
+    const result = buildOutlinerPrompt(params);
+    expect(result).toContain('20');
+  });
+
+  it('includes style voice, tense, and POV', () => {
+    const result = buildOutlinerPrompt(params);
+    expect(result).toContain('literary');
+    expect(result).toContain('past');
+    expect(result).toContain('third-limited');
+  });
+
+  it('references outline/master-outline.md', () => {
+    const result = buildOutlinerPrompt(params);
+    expect(result).toContain('outline/master-outline.md');
+  });
+
+  it('references outline/character-bible.md', () => {
+    const result = buildOutlinerPrompt(params);
+    expect(result).toContain('outline/character-bible.md');
+  });
+
+  it('references outline/world-bible.md', () => {
+    const result = buildOutlinerPrompt(params);
+    expect(result).toContain('outline/world-bible.md');
+  });
+
+  it('references notes/research-notes.md', () => {
+    const result = buildOutlinerPrompt(params);
+    expect(result).toContain('notes/research-notes.md');
+  });
+
+  it('includes shared guard rails', () => {
+    const result = buildOutlinerPrompt(params);
+    expect(result).toContain('Guard Rails');
+  });
+
+  it('includes shared CLI instructions', () => {
+    const result = buildOutlinerPrompt(params);
+    expect(result).toContain('Claude Code CLI');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildPlannerPrompt
+// ---------------------------------------------------------------------------
+
+describe('buildPlannerPrompt', () => {
+  const params: Parameters<typeof buildPlannerPrompt>[0] = {
+    masterOutline: '# Master Outline\n\nChapter 1: The Beginning\nChapter 2: The Middle',
+    characterBible: '# Characters\n\nAlice — protagonist',
+    worldBible: '# World\n\nA vast desert with hidden ruins.',
+    chapterCount: 10,
+  };
+
+  it('returns a non-empty string', () => {
+    const result = buildPlannerPrompt(params);
+    expect(result.length).toBeGreaterThan(0);
+  });
+
+  it('includes the chapter count', () => {
+    const result = buildPlannerPrompt(params);
+    expect(result).toContain('10');
+  });
+
+  it('instructs JSON task graph output', () => {
+    const result = buildPlannerPrompt(params);
+    expect(result).toContain('task-graph.json');
+    expect(result).toContain('"nodes"');
+    expect(result).toContain('"batches"');
+  });
+
+  it('includes dependency instructions', () => {
+    const result = buildPlannerPrompt(params);
+    expect(result).toContain('dependencies');
+  });
+
+  it('includes batch assignment instructions', () => {
+    const result = buildPlannerPrompt(params);
+    expect(result).toContain('batchId');
+    expect(result).toContain('parallel');
+  });
+
+  it('embeds the master outline', () => {
+    const result = buildPlannerPrompt(params);
+    expect(result).toContain('Chapter 1: The Beginning');
+  });
+
+  it('embeds the character bible', () => {
+    const result = buildPlannerPrompt(params);
+    expect(result).toContain('Alice — protagonist');
+  });
+
+  it('embeds the world bible', () => {
+    const result = buildPlannerPrompt(params);
+    expect(result).toContain('A vast desert with hidden ruins.');
+  });
+
+  it('includes shared guard rails', () => {
+    const result = buildPlannerPrompt(params);
+    expect(result).toContain('Guard Rails');
+  });
+
+  it('includes shared CLI instructions', () => {
+    const result = buildPlannerPrompt(params);
+    expect(result).toContain('Claude Code CLI');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildWriterPrompt
+// ---------------------------------------------------------------------------
+
+describe('buildWriterPrompt', () => {
+  const params: Parameters<typeof buildWriterPrompt>[0] = {
+    chapterNumber: 5,
+    chapterOutline: '## Chapter 5: The Descent\n\nAlice descends into the underground city.',
+    previousChapterSummary: 'Alice found the entrance to the underground passage.',
+    continuityState: baseContinuityState,
+    characterBible: '# Characters\n\nAlice — brave archaeologist',
+    worldBible: '# World\n\nThe city is lit by bioluminescent fungi.',
+    style: testStyle,
+    wordCountTarget: 4000,
+  };
+
+  it('returns a non-empty string', () => {
+    const result = buildWriterPrompt(params);
+    expect(result.length).toBeGreaterThan(0);
+  });
+
+  it('includes the chapter number', () => {
+    const result = buildWriterPrompt(params);
+    expect(result).toContain('Chapter 5');
+  });
+
+  it('includes the correct zero-padded chapter file path', () => {
+    const result = buildWriterPrompt(params);
+    expect(result).toContain('manuscript/chapter-05.md');
+  });
+
+  it('includes the word count target', () => {
+    const result = buildWriterPrompt(params);
+    expect(result).toContain('4,000');
+  });
+
+  it('includes the style voice, tense, and POV', () => {
+    const result = buildWriterPrompt(params);
+    expect(result).toContain('literary');
+    expect(result).toContain('past');
+    expect(result).toContain('third-limited');
+  });
+
+  it('includes the chapter outline', () => {
+    const result = buildWriterPrompt(params);
+    expect(result).toContain('Alice descends into the underground city.');
+  });
+
+  it('includes the previous chapter summary', () => {
+    const result = buildWriterPrompt(params);
+    expect(result).toContain('Alice found the entrance to the underground passage.');
+  });
+
+  it('includes the continuity state as JSON', () => {
+    const result = buildWriterPrompt(params);
+    expect(result).toContain('"characters"');
+    expect(result).toContain('"timeline"');
+    expect(result).toContain('"plotThreads"');
+    expect(result).toContain('"worldState"');
+  });
+
+  it('embeds the character bible', () => {
+    const result = buildWriterPrompt(params);
+    expect(result).toContain('brave archaeologist');
+  });
+
+  it('embeds the world bible', () => {
+    const result = buildWriterPrompt(params);
+    expect(result).toContain('bioluminescent fungi');
+  });
+
+  it('instructs PR creation via gh CLI', () => {
+    const result = buildWriterPrompt(params);
+    expect(result).toContain('gh pr create');
+  });
+
+  it('includes shared guard rails', () => {
+    const result = buildWriterPrompt(params);
+    expect(result).toContain('Guard Rails');
+  });
+
+  it('handles double-digit chapter numbers correctly', () => {
+    const result = buildWriterPrompt({ ...params, chapterNumber: 12 });
+    expect(result).toContain('manuscript/chapter-12.md');
+    expect(result).toContain('Chapter 12');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildEditorPrompt
+// ---------------------------------------------------------------------------
+
+describe('buildEditorPrompt', () => {
+  const params: Parameters<typeof buildEditorPrompt>[0] = {
+    chapterContent: '# Chapter 5: The Descent\n\nAlice stepped into the darkness.',
+    chapterOutline: '## Chapter 5\n\nAlice descends into the city.',
+    style: testStyle,
+    wordCountTarget: 4000,
+    continuityState: baseContinuityState,
+    prNumber: 42,
+  };
+
+  it('returns a non-empty string', () => {
+    const result = buildEditorPrompt(params);
+    expect(result.length).toBeGreaterThan(0);
+  });
+
+  it('includes the word count target', () => {
+    const result = buildEditorPrompt(params);
+    expect(result).toContain('4,000');
+  });
+
+  it('includes the style voice, tense, and POV', () => {
+    const result = buildEditorPrompt(params);
+    expect(result).toContain('literary');
+    expect(result).toContain('past');
+    expect(result).toContain('third-limited');
+  });
+
+  it('includes the chapter content', () => {
+    const result = buildEditorPrompt(params);
+    expect(result).toContain('Alice stepped into the darkness.');
+  });
+
+  it('includes the chapter outline', () => {
+    const result = buildEditorPrompt(params);
+    expect(result).toContain('Alice descends into the city.');
+  });
+
+  it('includes the continuity state as JSON', () => {
+    const result = buildEditorPrompt(params);
+    expect(result).toContain('"characters"');
+    expect(result).toContain('"worldState"');
+  });
+
+  it('specifies APPROVE verdict format', () => {
+    const result = buildEditorPrompt(params);
+    expect(result).toContain('APPROVE');
+  });
+
+  it('specifies REQUEST_CHANGES verdict format', () => {
+    const result = buildEditorPrompt(params);
+    expect(result).toContain('REQUEST_CHANGES');
+  });
+
+  it('includes structured review categories', () => {
+    const result = buildEditorPrompt(params);
+    expect(result).toContain('PLOT');
+    expect(result).toContain('CHARACTER');
+    expect(result).toContain('PACING');
+    expect(result).toContain('WORD_COUNT');
+    expect(result).toContain('STYLE');
+    expect(result).toContain('PROSE');
+    expect(result).toContain('CONTINUITY');
+  });
+
+  it('instructs posting review via gh CLI', () => {
+    const result = buildEditorPrompt(params);
+    expect(result).toContain('gh pr comment');
+  });
+
+  it('interpolates the pr number into gh pr comment instructions', () => {
+    const result = buildEditorPrompt(params);
+    expect(result).toContain('gh pr comment 42');
+    expect(result).not.toContain('<PR_NUMBER>');
+  });
+
+  it('includes shared guard rails', () => {
+    const result = buildEditorPrompt(params);
+    expect(result).toContain('Guard Rails');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildReviserPrompt
+// ---------------------------------------------------------------------------
+
+describe('buildReviserPrompt', () => {
+  const params: Parameters<typeof buildReviserPrompt>[0] = {
+    chapterContent: '# Chapter 5: The Descent\n\nAlice stepped into the darkness.',
+    reviewComments:
+      '**[PACING]** The opening scene is too rushed.\n\n**[STYLE]** Tense shift on paragraph 3.',
+    chapterOutline: '## Chapter 5\n\nAlice descends into the city.',
+    style: testStyle,
+    wordCountTarget: 4000,
+    revisionRound: 2,
+    chapterNumber: 5,
+  };
+
+  it('returns a non-empty string', () => {
+    const result = buildReviserPrompt(params);
+    expect(result.length).toBeGreaterThan(0);
+  });
+
+  it('includes the revision round number', () => {
+    const result = buildReviserPrompt(params);
+    expect(result).toContain('round 2');
+    expect(result).toContain('revision round 2');
+  });
+
+  it('includes the word count target', () => {
+    const result = buildReviserPrompt(params);
+    expect(result).toContain('4,000');
+  });
+
+  it('includes the style voice, tense, and POV', () => {
+    const result = buildReviserPrompt(params);
+    expect(result).toContain('literary');
+    expect(result).toContain('past');
+    expect(result).toContain('third-limited');
+  });
+
+  it('includes the review comments', () => {
+    const result = buildReviserPrompt(params);
+    expect(result).toContain('The opening scene is too rushed.');
+    expect(result).toContain('Tense shift on paragraph 3.');
+  });
+
+  it('includes the current chapter content', () => {
+    const result = buildReviserPrompt(params);
+    expect(result).toContain('Alice stepped into the darkness.');
+  });
+
+  it('includes the chapter outline', () => {
+    const result = buildReviserPrompt(params);
+    expect(result).toContain('Alice descends into the city.');
+  });
+
+  it('includes commit message referencing revision round', () => {
+    const result = buildReviserPrompt(params);
+    expect(result).toContain('round 2');
+  });
+
+  it('includes the zero-padded chapter file path in git instructions', () => {
+    const result = buildReviserPrompt(params);
+    expect(result).toContain('manuscript/chapter-05.md');
+    expect(result).not.toContain('<chapter-file>');
+  });
+
+  it('handles double-digit chapter numbers correctly', () => {
+    const result = buildReviserPrompt({ ...params, chapterNumber: 12 });
+    expect(result).toContain('manuscript/chapter-12.md');
+  });
+
+  it('includes shared guard rails', () => {
+    const result = buildReviserPrompt(params);
+    expect(result).toContain('Guard Rails');
+  });
+
+  it('includes shared CLI instructions', () => {
+    const result = buildReviserPrompt(params);
+    expect(result).toContain('Claude Code CLI');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildContinuityCheckerPrompt
+// ---------------------------------------------------------------------------
+
+describe('buildContinuityCheckerPrompt', () => {
+  const params: Parameters<typeof buildContinuityCheckerPrompt>[0] = {
+    chapterContent: '# Chapter 3: The Cavern\n\nAlice lit her torch and stepped forward.',
+    chapterNumber: 3,
+    existingContinuityState: baseContinuityState,
+    characterBible: '# Characters\n\nAlice — brave archaeologist, carries a torch',
+  };
+
+  it('returns a non-empty string', () => {
+    const result = buildContinuityCheckerPrompt(params);
+    expect(result.length).toBeGreaterThan(0);
+  });
+
+  it('includes the chapter number', () => {
+    const result = buildContinuityCheckerPrompt(params);
+    expect(result).toContain('Chapter 3');
+  });
+
+  it('includes the chapter content', () => {
+    const result = buildContinuityCheckerPrompt(params);
+    expect(result).toContain('Alice lit her torch and stepped forward.');
+  });
+
+  it('includes the existing continuity state as JSON', () => {
+    const result = buildContinuityCheckerPrompt(params);
+    expect(result).toContain('"characters"');
+    expect(result).toContain('"timeline"');
+    expect(result).toContain('"plotThreads"');
+    expect(result).toContain('"worldState"');
+  });
+
+  it('embeds the character bible', () => {
+    const result = buildContinuityCheckerPrompt(params);
+    expect(result).toContain('brave archaeologist, carries a torch');
+  });
+
+  it('instructs ContinuityState JSON output', () => {
+    const result = buildContinuityCheckerPrompt(params);
+    expect(result).toContain('ContinuityState');
+    expect(result).toContain('continuity-state.json');
+  });
+
+  it('references zero-padded continuity report file', () => {
+    const result = buildContinuityCheckerPrompt(params);
+    expect(result).toContain('continuity-report-chapter-03.md');
+  });
+
+  it('includes audit categories', () => {
+    const result = buildContinuityCheckerPrompt(params);
+    expect(result).toContain('CHARACTER');
+    expect(result).toContain('TIMELINE');
+    expect(result).toContain('WORLD_STATE');
+    expect(result).toContain('PLOT_THREAD');
+  });
+
+  it('includes the ContinuityState TypeScript interface', () => {
+    const result = buildContinuityCheckerPrompt(params);
+    expect(result).toContain('interface ContinuityState');
+    expect(result).toContain("'alive' | 'dead' | 'unknown'");
+    expect(result).toContain("'open' | 'resolved' | 'abandoned'");
+  });
+
+  it('includes shared guard rails', () => {
+    const result = buildContinuityCheckerPrompt(params);
+    expect(result).toContain('Guard Rails');
+  });
+
+  it('handles single-digit chapter numbers with zero-padding in file paths', () => {
+    const result = buildContinuityCheckerPrompt({ ...params, chapterNumber: 7 });
+    expect(result).toContain('continuity-report-chapter-07.md');
+  });
+
+  it('handles double-digit chapter numbers correctly', () => {
+    const result = buildContinuityCheckerPrompt({ ...params, chapterNumber: 15 });
+    expect(result).toContain('continuity-report-chapter-15.md');
+    expect(result).toContain('Chapter 15');
+  });
+});

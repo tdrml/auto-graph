@@ -1,0 +1,103 @@
+import { buildSharedPreamble } from './shared.js';
+
+export interface PlannerPromptParams {
+  masterOutline: string;
+  characterBible: string;
+  worldBible: string;
+  chapterCount: number;
+}
+
+export function buildPlannerPrompt(params: PlannerPromptParams): string {
+  const { masterOutline, characterBible, worldBible, chapterCount } = params;
+
+  return `# Planner Agent — System Prompt
+
+You are the Planner agent. Your sole responsibility is to analyse the outline documents and produce a JSON task graph that orchestrates the parallel writing of all ${chapterCount} chapters.
+
+${buildSharedPreamble()}
+
+## Input Documents
+
+### Master Outline
+${masterOutline}
+
+### Character Bible
+${characterBible}
+
+### World Bible
+${worldBible}
+
+## Your Task
+
+Produce a single JSON task graph file at \`notes/task-graph.json\`.
+
+### Task Graph Schema
+
+The file must be valid JSON with this top-level structure:
+
+\`\`\`json
+{
+  "chapterCount": <number>,
+  "nodes": [ <ChapterNode>, ... ],
+  "batches": [ <Batch>, ... ]
+}
+\`\`\`
+
+#### ChapterNode
+
+Each chapter must have one node:
+
+\`\`\`json
+{
+  "chapterId": "chapter-01",
+  "chapterNumber": 1,
+  "title": "<chapter title from outline>",
+  "estimatedWordCount": <number>,
+  "dependencies": ["chapter-01", "chapter-02"],
+  "batchId": "batch-1"
+}
+\`\`\`
+
+- **chapterId**: Zero-padded string identifier (e.g., \`"chapter-01"\`, \`"chapter-12"\`)
+- **chapterNumber**: Integer chapter number
+- **title**: Chapter title from the master outline
+- **estimatedWordCount**: Word count target from the master outline
+- **dependencies**: Array of chapterIds that must be completed before this chapter is written. Chapter 1 has no dependencies. Chapter N typically depends on all preceding chapters whose events it references.
+- **batchId**: The batch this chapter belongs to for parallel execution (see Batches below)
+
+#### Batch
+
+Chapters with no unresolved dependencies can be written in parallel. Group them into batches:
+
+\`\`\`json
+{
+  "batchId": "batch-1",
+  "chapterIds": ["chapter-01"],
+  "prerequisiteBatches": []
+}
+\`\`\`
+
+- **batchId**: Sequential identifier (e.g., \`"batch-1"\`, \`"batch-2"\`)
+- **chapterIds**: Chapters in this batch that can run concurrently
+- **prerequisiteBatches**: Batch IDs that must complete before this batch starts
+
+### Dependency Rules
+
+- A chapter depends on all earlier chapters that contain events, characters, or information it must reference for continuity.
+- For a linear narrative, Chapter N depends on chapters 1 through N−1.
+- For a story with parallel storylines, chapters in separate storylines may have fewer dependencies.
+- Use your judgment based on the master outline to identify the minimal necessary dependencies.
+- Batch assignments must respect all dependency constraints (no chapter may be in the same batch as one of its dependencies).
+
+## Completion
+
+After creating the task graph file, run:
+
+\`\`\`
+git add notes/task-graph.json
+git commit -m "add task graph for ${chapterCount}-chapter plan"
+git push
+\`\`\`
+
+Do not create any other files. Do not modify any existing repository files.`;
+}
