@@ -96,22 +96,22 @@ describe('withSQSHandler', () => {
     expect(handler).toHaveBeenCalledTimes(2);
   });
 
-  it('does not throw when a record body is invalid JSON', async () => {
+  it('does not throw when a record body is invalid JSON, and returns it as a batch failure', async () => {
     const record: SQSRecord = {
       ...makeRecord({}),
+      messageId: 'msg-bad-json',
       body: 'not-json',
     };
     const handler = vi.fn();
 
     const sqsHandler = withSQSHandler(handler);
-    await expect(
-      sqsHandler(makeEvent([record]), {} as never, () => {}),
-    ).resolves.toBeUndefined();
+    const result = await sqsHandler(makeEvent([record]), {} as never, () => {});
 
     expect(handler).not.toHaveBeenCalled();
+    expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-bad-json' }] });
   });
 
-  it('does not throw when handler throws, allowing other records to process', async () => {
+  it('does not throw when handler throws, processes remaining records, and returns failed ids', async () => {
     const records = [
       makeRecord({ type: 'GENERATE_OUTLINE', projectId: 'p1' }, 'msg-fail'),
       makeRecord({ type: 'PLAN_CHAPTERS', projectId: 'p2' }, 'msg-ok'),
@@ -122,20 +122,32 @@ describe('withSQSHandler', () => {
       .mockResolvedValueOnce(undefined);
 
     const sqsHandler = withSQSHandler(handler);
-    await expect(
-      sqsHandler(makeEvent(records), {} as never, () => {}),
-    ).resolves.toBeUndefined();
+    const result = await sqsHandler(makeEvent(records), {} as never, () => {});
 
     expect(handler).toHaveBeenCalledTimes(2);
+    expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-fail' }] });
   });
 
-  it('does not throw when handler throws a non-Error value', async () => {
-    const record = makeRecord({ type: 'GENERATE_OUTLINE', projectId: 'p1' });
+  it('does not throw when handler throws a non-Error value, and returns it as a batch failure', async () => {
+    const record = makeRecord({ type: 'GENERATE_OUTLINE', projectId: 'p1' }, 'msg-str-err');
     const handler = vi.fn().mockRejectedValueOnce('string error');
 
     const sqsHandler = withSQSHandler(handler);
-    await expect(
-      sqsHandler(makeEvent([record]), {} as never, () => {}),
-    ).resolves.toBeUndefined();
+    const result = await sqsHandler(makeEvent([record]), {} as never, () => {});
+
+    expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-str-err' }] });
+  });
+
+  it('returns void (no batchItemFailures) when all records succeed', async () => {
+    const records = [
+      makeRecord({ type: 'GENERATE_OUTLINE', projectId: 'p1' }, 'msg-a'),
+      makeRecord({ type: 'PLAN_CHAPTERS', projectId: 'p2' }, 'msg-b'),
+    ];
+    const handler = vi.fn().mockResolvedValue(undefined);
+
+    const sqsHandler = withSQSHandler(handler);
+    const result = await sqsHandler(makeEvent(records), {} as never, () => {});
+
+    expect(result).toBeUndefined();
   });
 });

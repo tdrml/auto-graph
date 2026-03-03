@@ -1,4 +1,4 @@
-import type { SQSHandler } from 'aws-lambda';
+import type { SQSHandler, SQSBatchResponse } from 'aws-lambda';
 import { createLogger, parseWorkItem, loadEnvironmentConfig } from '@auto-graph/core';
 import type { WorkItem } from '@auto-graph/core';
 import type { HandlerContext } from './types.js';
@@ -6,9 +6,10 @@ import type { HandlerContext } from './types.js';
 export function withSQSHandler(
   handler: (workItem: WorkItem, context: HandlerContext) => Promise<void>,
 ): SQSHandler {
-  return async (event) => {
+  return async (event): Promise<SQSBatchResponse | void> => {
     const config = loadEnvironmentConfig();
     const baseLogger = createLogger('sqs-handler');
+    const failedMessageIds: string[] = [];
 
     for (const record of event.Records) {
       const correlationId =
@@ -24,6 +25,7 @@ export function withSQSHandler(
           error: err instanceof Error ? err : new Error(String(err)),
           messageId: record.messageId,
         });
+        failedMessageIds.push(record.messageId);
         continue;
       }
 
@@ -35,8 +37,12 @@ export function withSQSHandler(
           messageId: record.messageId,
           workItemType: workItem.type,
         });
-        // Do not re-throw: let the message proceed to the DLQ rather than retrying the batch
+        failedMessageIds.push(record.messageId);
       }
+    }
+
+    if (failedMessageIds.length > 0) {
+      return { batchItemFailures: failedMessageIds.map((id) => ({ itemIdentifier: id })) };
     }
   };
 }
