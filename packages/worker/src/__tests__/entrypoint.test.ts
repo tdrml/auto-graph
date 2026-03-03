@@ -1,0 +1,285 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.mock('../exec.js', () => ({
+  exec: vi.fn(),
+  spawn: vi.fn().mockReturnValue(0),
+}));
+
+vi.mock('node:child_process', () => ({
+  spawnSync: vi.fn().mockReturnValue({ status: 0 }),
+}));
+
+vi.mock('../workers/outliner.js', () => ({
+  prepare: vi.fn().mockResolvedValue(undefined),
+  finalize: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock('../workers/planner.js', () => ({
+  prepare: vi.fn().mockResolvedValue(undefined),
+  finalize: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock('../workers/writer.js', () => ({
+  prepare: vi.fn().mockResolvedValue(undefined),
+  finalize: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock('../workers/editor.js', () => ({
+  prepare: vi.fn().mockResolvedValue(undefined),
+  finalize: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock('../workers/reviser.js', () => ({
+  prepare: vi.fn().mockResolvedValue(undefined),
+  finalize: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock('../workers/continuity-checker.js', () => ({
+  prepare: vi.fn().mockResolvedValue(undefined),
+  finalize: vi.fn().mockResolvedValue(undefined),
+}));
+
+import { spawnSync } from 'node:child_process';
+import { exec, spawn } from '../exec.js';
+import {
+  parseEnv,
+  loadWorker,
+  configureGit,
+  authenticateGitHub,
+  cloneRepo,
+  decodeSystemPrompt,
+  runClaude,
+} from '../entrypoint.js';
+
+const baseEnv: Record<string, string> = {
+  SYSTEM_PROMPT: Buffer.from('hello world').toString('base64'),
+  REPO_NAME: 'my-novel',
+  GITHUB_TOKEN: 'ghp_test123',
+  ANTHROPIC_API_KEY: 'sk-ant-test',
+  GITHUB_ORG: 'test-org',
+  WORKER_TYPE: 'writer',
+  PROJECT_ID: 'proj-001',
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+
+  for (const key of Object.keys(process.env)) {
+    if (key in baseEnv || key === 'RUN_ID' || key === 'CHAPTER_NUMBER' || key === 'BRANCH_NAME' || key === 'PR_NUMBER' || key === 'DRY_RUN') {
+      delete process.env[key];
+    }
+  }
+
+  for (const [key, value] of Object.entries(baseEnv)) {
+    process.env[key] = value;
+  }
+});
+
+// ---------------------------------------------------------------------------
+// parseEnv
+// ---------------------------------------------------------------------------
+
+describe('parseEnv', () => {
+  it('returns all required env vars', () => {
+    const env = parseEnv();
+
+    expect(env.SYSTEM_PROMPT).toBe(baseEnv['SYSTEM_PROMPT']);
+    expect(env.REPO_NAME).toBe('my-novel');
+    expect(env.GITHUB_TOKEN).toBe('ghp_test123');
+    expect(env.ANTHROPIC_API_KEY).toBe('sk-ant-test');
+    expect(env.GITHUB_ORG).toBe('test-org');
+    expect(env.WORKER_TYPE).toBe('writer');
+    expect(env.PROJECT_ID).toBe('proj-001');
+  });
+
+  it('includes optional vars when set', () => {
+    process.env['RUN_ID'] = 'run-123';
+    process.env['CHAPTER_NUMBER'] = '05';
+    process.env['BRANCH_NAME'] = 'chapter-05';
+    process.env['PR_NUMBER'] = '42';
+    process.env['DRY_RUN'] = 'true';
+
+    const env = parseEnv();
+
+    expect(env.RUN_ID).toBe('run-123');
+    expect(env.CHAPTER_NUMBER).toBe('05');
+    expect(env.BRANCH_NAME).toBe('chapter-05');
+    expect(env.PR_NUMBER).toBe('42');
+    expect(env.DRY_RUN).toBe('true');
+  });
+
+  it('throws when SYSTEM_PROMPT is missing', () => {
+    delete process.env['SYSTEM_PROMPT'];
+    expect(() => parseEnv()).toThrow('Missing required environment variable: SYSTEM_PROMPT');
+  });
+
+  it('throws when REPO_NAME is missing', () => {
+    delete process.env['REPO_NAME'];
+    expect(() => parseEnv()).toThrow('Missing required environment variable: REPO_NAME');
+  });
+
+  it('throws when GITHUB_TOKEN is missing', () => {
+    delete process.env['GITHUB_TOKEN'];
+    expect(() => parseEnv()).toThrow('Missing required environment variable: GITHUB_TOKEN');
+  });
+
+  it('throws when ANTHROPIC_API_KEY is missing', () => {
+    delete process.env['ANTHROPIC_API_KEY'];
+    expect(() => parseEnv()).toThrow('Missing required environment variable: ANTHROPIC_API_KEY');
+  });
+
+  it('throws when GITHUB_ORG is missing', () => {
+    delete process.env['GITHUB_ORG'];
+    expect(() => parseEnv()).toThrow('Missing required environment variable: GITHUB_ORG');
+  });
+
+  it('throws when WORKER_TYPE is missing', () => {
+    delete process.env['WORKER_TYPE'];
+    expect(() => parseEnv()).toThrow('Missing required environment variable: WORKER_TYPE');
+  });
+
+  it('throws when PROJECT_ID is missing', () => {
+    delete process.env['PROJECT_ID'];
+    expect(() => parseEnv()).toThrow('Missing required environment variable: PROJECT_ID');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// loadWorker
+// ---------------------------------------------------------------------------
+
+describe('loadWorker', () => {
+  it('loads the outliner worker', async () => {
+    const worker = await loadWorker('outliner');
+    expect(typeof worker.prepare).toBe('function');
+    expect(typeof worker.finalize).toBe('function');
+  });
+
+  it('loads the planner worker', async () => {
+    const worker = await loadWorker('planner');
+    expect(typeof worker.prepare).toBe('function');
+    expect(typeof worker.finalize).toBe('function');
+  });
+
+  it('loads the writer worker', async () => {
+    const worker = await loadWorker('writer');
+    expect(typeof worker.prepare).toBe('function');
+    expect(typeof worker.finalize).toBe('function');
+  });
+
+  it('loads the editor worker', async () => {
+    const worker = await loadWorker('editor');
+    expect(typeof worker.prepare).toBe('function');
+    expect(typeof worker.finalize).toBe('function');
+  });
+
+  it('loads the reviser worker', async () => {
+    const worker = await loadWorker('reviser');
+    expect(typeof worker.prepare).toBe('function');
+    expect(typeof worker.finalize).toBe('function');
+  });
+
+  it('loads the continuity-checker worker', async () => {
+    const worker = await loadWorker('continuity-checker');
+    expect(typeof worker.prepare).toBe('function');
+    expect(typeof worker.finalize).toBe('function');
+  });
+
+  it('throws for unknown worker type', async () => {
+    await expect(loadWorker('unknown')).rejects.toThrow('Unknown worker type: unknown');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// configureGit
+// ---------------------------------------------------------------------------
+
+describe('configureGit', () => {
+  it('sets git user name to auto-graph-bot', () => {
+    configureGit();
+    expect(vi.mocked(exec)).toHaveBeenCalledWith(
+      'git config --global user.name "auto-graph-bot"',
+    );
+  });
+
+  it('sets git user email to auto-graph-bot@noreply', () => {
+    configureGit();
+    expect(vi.mocked(exec)).toHaveBeenCalledWith(
+      'git config --global user.email "auto-graph-bot@noreply"',
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// authenticateGitHub
+// ---------------------------------------------------------------------------
+
+describe('authenticateGitHub', () => {
+  it('pipes the token to gh auth login via stdin', () => {
+    authenticateGitHub('ghp_mytoken');
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledWith(
+      'gh',
+      ['auth', 'login', '--with-token'],
+      { input: 'ghp_mytoken', stdio: ['pipe', 'inherit', 'inherit'] },
+    );
+  });
+
+  it('throws when gh auth login fails', () => {
+    vi.mocked(spawnSync).mockReturnValueOnce({ status: 1 } as ReturnType<typeof spawnSync>);
+    expect(() => authenticateGitHub('ghp_mytoken')).toThrow('gh auth login failed with exit code 1');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// cloneRepo
+// ---------------------------------------------------------------------------
+
+describe('cloneRepo', () => {
+  it('clones the repository using the token-authenticated URL without shell interpolation', () => {
+    cloneRepo('my-org', 'my-repo', 'ghp_tok', '/tmp/dest');
+    expect(vi.mocked(spawn)).toHaveBeenCalledWith(
+      'git',
+      ['clone', 'https://x-access-token:ghp_tok@github.com/my-org/my-repo.git', '/tmp/dest'],
+    );
+  });
+
+  it('throws when git clone fails', () => {
+    vi.mocked(spawn).mockReturnValueOnce(1);
+    expect(() => cloneRepo('my-org', 'my-repo', 'ghp_tok', '/tmp/dest')).toThrow('git clone failed with exit code 1');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// decodeSystemPrompt
+// ---------------------------------------------------------------------------
+
+describe('decodeSystemPrompt', () => {
+  it('decodes a base64-encoded system prompt', () => {
+    const original = 'You are a helpful writer. Write chapter 1.';
+    const encoded = Buffer.from(original).toString('base64');
+    expect(decodeSystemPrompt(encoded)).toBe(original);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// runClaude
+// ---------------------------------------------------------------------------
+
+describe('runClaude', () => {
+  it('spawns the claude process with the system prompt', () => {
+    vi.mocked(spawn).mockReturnValue(0);
+    const exitCode = runClaude('my prompt', '/tmp/repo');
+    expect(vi.mocked(spawn)).toHaveBeenCalledWith(
+      'claude',
+      ['-p', 'my prompt', '--dangerously-skip-permissions'],
+      expect.objectContaining({ cwd: '/tmp/repo' }),
+    );
+    expect(exitCode).toBe(0);
+  });
+
+  it('returns the exit code from claude', () => {
+    vi.mocked(spawn).mockReturnValue(1);
+    const exitCode = runClaude('my prompt', '/tmp/repo');
+    expect(exitCode).toBe(1);
+  });
+});

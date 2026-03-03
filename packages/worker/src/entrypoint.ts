@@ -1,0 +1,129 @@
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import type { WorkerEnv, WorkerModule } from './types.js';
+import { exec, spawn } from './exec.js';
+
+const REQUIRED_ENV_VARS = [
+  'SYSTEM_PROMPT',
+  'REPO_NAME',
+  'GITHUB_TOKEN',
+  'ANTHROPIC_API_KEY',
+  'GITHUB_ORG',
+  'WORKER_TYPE',
+  'PROJECT_ID',
+] as const;
+
+export function parseEnv(): WorkerEnv {
+  for (const key of REQUIRED_ENV_VARS) {
+    if (!process.env[key]) {
+      throw new Error(`Missing required environment variable: ${key}`);
+    }
+  }
+
+  return {
+    SYSTEM_PROMPT: process.env['SYSTEM_PROMPT']!,
+    REPO_NAME: process.env['REPO_NAME']!,
+    GITHUB_TOKEN: process.env['GITHUB_TOKEN']!,
+    ANTHROPIC_API_KEY: process.env['ANTHROPIC_API_KEY']!,
+    GITHUB_ORG: process.env['GITHUB_ORG']!,
+    WORKER_TYPE: process.env['WORKER_TYPE']!,
+    PROJECT_ID: process.env['PROJECT_ID']!,
+    RUN_ID: process.env['RUN_ID'],
+    CHAPTER_NUMBER: process.env['CHAPTER_NUMBER'],
+    BRANCH_NAME: process.env['BRANCH_NAME'],
+    PR_NUMBER: process.env['PR_NUMBER'],
+    DRY_RUN: process.env['DRY_RUN'],
+  };
+}
+
+export async function loadWorker(workerType: string): Promise<WorkerModule> {
+  const loaders: Record<string, () => Promise<WorkerModule>> = {
+    outliner: () => import('./workers/outliner.js') as Promise<WorkerModule>,
+    planner: () => import('./workers/planner.js') as Promise<WorkerModule>,
+    writer: () => import('./workers/writer.js') as Promise<WorkerModule>,
+    editor: () => import('./workers/editor.js') as Promise<WorkerModule>,
+    reviser: () => import('./workers/reviser.js') as Promise<WorkerModule>,
+    'continuity-checker': () =>
+      import('./workers/continuity-checker.js') as Promise<WorkerModule>,
+  };
+
+  const loader = loaders[workerType];
+  if (!loader) {
+    throw new Error(`Unknown worker type: ${workerType}`);
+  }
+
+  return loader();
+}
+
+export function configureGit(): void {
+  exec('git config --global user.name "auto-graph-bot"');
+  exec('git config --global user.email "auto-graph-bot@noreply"');
+}
+
+export function authenticateGitHub(token: string): void {
+  const result = spawnSync('gh', ['auth', 'login', '--with-token'], {
+    input: token,
+    stdio: ['pipe', 'inherit', 'inherit'],
+  });
+  if (result.status !== 0) {
+    throw new Error(`gh auth login failed with exit code ${result.status}`);
+  }
+}
+
+export function cloneRepo(org: string, repoName: string, token: string, destDir: string): void {
+  const repoUrl = `https://x-access-token:${token}@github.com/${org}/${repoName}.git`;
+  const exitCode = spawn('git', ['clone', repoUrl, destDir]);
+  if (exitCode !== 0) {
+    throw new Error(`git clone failed with exit code ${exitCode}`);
+  }
+}
+
+export function decodeSystemPrompt(base64Prompt: string): string {
+  return Buffer.from(base64Prompt, 'base64').toString('utf-8');
+}
+
+export function runClaude(systemPrompt: string, cwd: string): number {
+  return spawn('claude', ['-p', systemPrompt, '--dangerously-skip-permissions'], {
+    cwd,
+    env: { ...process.env },
+  });
+}
+
+export async function main(): Promise<void> {
+  const env = parseEnv();
+
+  configureGit();
+  authenticateGitHub(env.GITHUB_TOKEN);
+
+  const repoDir = join(tmpdir(), `ag-worker-${env.PROJECT_ID}-${Date.now()}`);
+  cloneRepo(env.GITHUB_ORG, env.REPO_NAME, env.GITHUB_TOKEN, repoDir);
+
+  const worker = await loadWorker(env.WORKER_TYPE);
+  await worker.prepare(repoDir, env);
+
+  const systemPrompt = decodeSystemPrompt(env.SYSTEM_PROMPT);
+
+  let exitCode = 0;
+
+  if (env.DRY_RUN === 'true') {
+    console.log('[dry-run] Skipping Claude invocation');
+  } else {
+    exitCode = runClaude(systemPrompt, repoDir);
+  }
+
+  if (exitCode === 0) {
+    await worker.finalize(repoDir, env);
+  }
+
+  process.exit(exitCode);
+}
+
+// Run main only when executed directly (not imported in tests)
+const isMain = process.argv[1]?.endsWith('entrypoint.js') === true;
+if (isMain) {
+  main().catch((err: unknown) => {
+    console.error('[entrypoint] Fatal error:', err);
+    process.exit(1);
+  });
+}
