@@ -1,0 +1,9 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/core" },
+    { "path": "./packages/lambdas" },
+    { "path": "./packages/worker" },
+    { "path": "./packages/cdk" }
+  ]
+}
