@@ -8,8 +8,14 @@ export async function prepare(repoDir: string, env: WorkerEnv): Promise<void> {
   }
 
   // Fetch and check out the chapter PR branch
-  spawn('git', ['fetch', 'origin', branchName], { cwd: repoDir });
-  spawn('git', ['checkout', branchName], { cwd: repoDir });
+  let exitCode = spawn('git', ['fetch', 'origin', branchName], { cwd: repoDir });
+  if (exitCode !== 0) {
+    throw new Error(`git fetch origin ${branchName} failed with exit code ${exitCode}`);
+  }
+  exitCode = spawn('git', ['checkout', branchName], { cwd: repoDir });
+  if (exitCode !== 0) {
+    throw new Error(`git checkout ${branchName} failed with exit code ${exitCode}`);
+  }
 }
 
 export async function finalize(repoDir: string, env: WorkerEnv): Promise<void> {
@@ -19,7 +25,10 @@ export async function finalize(repoDir: string, env: WorkerEnv): Promise<void> {
   }
 
   // Submit the PR review as a comment (Claude's output is already committed)
-  spawn('gh', ['pr', 'review', prNumber, '--comment', '--body', 'Editorial review complete.'], {
+  const exitCode = spawn('gh', ['pr', 'review', prNumber, '--comment', '--body', 'Editorial review complete.'], {
     cwd: repoDir,
   });
+  if (exitCode !== 0) {
+    throw new Error(`gh pr review failed with exit code ${exitCode}`);
+  }
 }

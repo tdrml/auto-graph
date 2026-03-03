@@ -8,8 +8,14 @@ export async function prepare(repoDir: string, env: WorkerEnv): Promise<void> {
   }
 
   // Create the chapter branch from main and push it
-  spawn('git', ['checkout', '-b', branchName], { cwd: repoDir });
-  spawn('git', ['push', '--set-upstream', 'origin', branchName], { cwd: repoDir });
+  let exitCode = spawn('git', ['checkout', '-b', branchName], { cwd: repoDir });
+  if (exitCode !== 0) {
+    throw new Error(`git checkout -b ${branchName} failed with exit code ${exitCode}`);
+  }
+  exitCode = spawn('git', ['push', '--set-upstream', 'origin', branchName], { cwd: repoDir });
+  if (exitCode !== 0) {
+    throw new Error(`git push --set-upstream origin ${branchName} failed with exit code ${exitCode}`);
+  }
 }
 
 export async function finalize(repoDir: string, env: WorkerEnv): Promise<void> {
@@ -24,9 +30,12 @@ export async function finalize(repoDir: string, env: WorkerEnv): Promise<void> {
   const prTitle = `Chapter ${chapterNumber}`;
   const prLabels = `project:${projectId},chapter:${chapterNumber}`;
 
-  spawn(
+  const exitCode = spawn(
     'gh',
     ['pr', 'create', '--title', prTitle, '--body', 'Automated chapter draft', '--label', prLabels, '--head', branchName, '--base', 'main'],
     { cwd: repoDir },
   );
+  if (exitCode !== 0) {
+    throw new Error(`gh pr create failed with exit code ${exitCode}`);
+  }
 }

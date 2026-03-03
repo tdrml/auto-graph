@@ -88,6 +88,22 @@ describe('writer worker', () => {
     );
   });
 
+  it('prepare throws when git checkout -b fails', async () => {
+    vi.mocked(spawn).mockReturnValueOnce(1);
+    const env = { ...baseEnv, BRANCH_NAME: 'chapter-05' };
+    await expect(writerPrepare('/tmp/repo', env)).rejects.toThrow(
+      'git checkout -b chapter-05 failed with exit code 1',
+    );
+  });
+
+  it('prepare throws when git push --set-upstream fails', async () => {
+    vi.mocked(spawn).mockReturnValueOnce(0).mockReturnValueOnce(128);
+    const env = { ...baseEnv, BRANCH_NAME: 'chapter-05' };
+    await expect(writerPrepare('/tmp/repo', env)).rejects.toThrow(
+      'git push --set-upstream origin chapter-05 failed with exit code 128',
+    );
+  });
+
   it('finalize creates a PR with correct labels', async () => {
     const env = { ...baseEnv, BRANCH_NAME: 'chapter-05', CHAPTER_NUMBER: '05' };
     await writerFinalize('/tmp/repo', env);
@@ -102,6 +118,14 @@ describe('writer worker', () => {
   it('finalize throws when BRANCH_NAME is missing', async () => {
     await expect(writerFinalize('/tmp/repo', baseEnv)).rejects.toThrow(
       'BRANCH_NAME is required for the writer worker',
+    );
+  });
+
+  it('finalize throws when gh pr create fails', async () => {
+    vi.mocked(spawn).mockReturnValueOnce(1);
+    const env = { ...baseEnv, BRANCH_NAME: 'chapter-05', CHAPTER_NUMBER: '05' };
+    await expect(writerFinalize('/tmp/repo', env)).rejects.toThrow(
+      'gh pr create failed with exit code 1',
     );
   });
 
@@ -140,6 +164,22 @@ describe('editor worker', () => {
     );
   });
 
+  it('prepare throws when git fetch fails', async () => {
+    vi.mocked(spawn).mockReturnValueOnce(1);
+    const env = { ...baseEnv, BRANCH_NAME: 'chapter-03' };
+    await expect(editorPrepare('/tmp/repo', env)).rejects.toThrow(
+      'git fetch origin chapter-03 failed with exit code 1',
+    );
+  });
+
+  it('prepare throws when git checkout fails', async () => {
+    vi.mocked(spawn).mockReturnValueOnce(0).mockReturnValueOnce(1);
+    const env = { ...baseEnv, BRANCH_NAME: 'chapter-03' };
+    await expect(editorPrepare('/tmp/repo', env)).rejects.toThrow(
+      'git checkout chapter-03 failed with exit code 1',
+    );
+  });
+
   it('finalize submits a PR review comment', async () => {
     const env = { ...baseEnv, PR_NUMBER: '7' };
     await editorFinalize('/tmp/repo', env);
@@ -154,6 +194,14 @@ describe('editor worker', () => {
   it('finalize throws when PR_NUMBER is missing', async () => {
     await expect(editorFinalize('/tmp/repo', baseEnv)).rejects.toThrow(
       'PR_NUMBER is required for the editor worker',
+    );
+  });
+
+  it('finalize throws when gh pr review fails', async () => {
+    vi.mocked(spawn).mockReturnValueOnce(1);
+    const env = { ...baseEnv, PR_NUMBER: '7' };
+    await expect(editorFinalize('/tmp/repo', env)).rejects.toThrow(
+      'gh pr review failed with exit code 1',
     );
   });
 });
@@ -178,6 +226,22 @@ describe('reviser worker', () => {
   it('prepare throws when BRANCH_NAME is missing', async () => {
     await expect(reviserPrepare('/tmp/repo', baseEnv)).rejects.toThrow(
       'BRANCH_NAME is required for the reviser worker',
+    );
+  });
+
+  it('prepare throws when git fetch fails', async () => {
+    vi.mocked(spawn).mockReturnValueOnce(1);
+    const env = { ...baseEnv, BRANCH_NAME: 'chapter-02' };
+    await expect(reviserPrepare('/tmp/repo', env)).rejects.toThrow(
+      'git fetch origin chapter-02 failed with exit code 1',
+    );
+  });
+
+  it('prepare throws when git checkout fails', async () => {
+    vi.mocked(spawn).mockReturnValueOnce(0).mockReturnValueOnce(1);
+    const env = { ...baseEnv, BRANCH_NAME: 'chapter-02' };
+    await expect(reviserPrepare('/tmp/repo', env)).rejects.toThrow(
+      'git checkout chapter-02 failed with exit code 1',
     );
   });
 

@@ -8,8 +8,14 @@ export async function prepare(repoDir: string, env: WorkerEnv): Promise<void> {
   }
 
   // Fetch and check out the existing chapter PR branch
-  spawn('git', ['fetch', 'origin', branchName], { cwd: repoDir });
-  spawn('git', ['checkout', branchName], { cwd: repoDir });
+  let exitCode = spawn('git', ['fetch', 'origin', branchName], { cwd: repoDir });
+  if (exitCode !== 0) {
+    throw new Error(`git fetch origin ${branchName} failed with exit code ${exitCode}`);
+  }
+  exitCode = spawn('git', ['checkout', branchName], { cwd: repoDir });
+  if (exitCode !== 0) {
+    throw new Error(`git checkout ${branchName} failed with exit code ${exitCode}`);
+  }
 }
 
 export async function finalize(_repoDir: string, _env: WorkerEnv): Promise<void> {
