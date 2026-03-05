@@ -296,19 +296,22 @@ describe('AutoGraphStack', () => {
     });
 
     it('state machine definition includes Wait, LambdaInvoke, and Choice states', () => {
-      template.hasResourceProperties('AWS::StepFunctions::StateMachine', {
-        DefinitionString: Match.serializedJson(
-          Match.objectLike({
-            States: Match.objectLike({
-              WaitBeforeCheck: Match.objectLike({ Type: 'Wait', Seconds: 30 }),
-              InvokeReconcile: Match.objectLike({ Type: 'Task' }),
-              CheckTaskStatus: Match.objectLike({ Type: 'Choice' }),
-              TaskSucceeded: Match.objectLike({ Type: 'Succeed' }),
-              TaskFailed: Match.objectLike({ Type: 'Fail' }),
-            }),
-          }),
-        ),
-      });
+      // DefinitionString is an Fn::Join intrinsic (not a plain string) because it
+      // contains token references to the Lambda ARN. Extract the joined parts and
+      // parse the resulting JSON to verify the state machine structure.
+      const machines = template.findResources('AWS::StepFunctions::StateMachine');
+      const machine = Object.values(machines)[0];
+      const defParts = machine.Properties.DefinitionString['Fn::Join'];
+      expect(defParts).toBeDefined();
+      const jsonStr = defParts[1]
+        .map((part: unknown) => (typeof part === 'string' ? part : '__TOKEN__'))
+        .join(defParts[0]);
+      const definition = JSON.parse(jsonStr);
+      expect(definition.States.WaitBeforeCheck).toMatchObject({ Type: 'Wait', Seconds: 30 });
+      expect(definition.States.InvokeReconcile).toMatchObject({ Type: 'Task' });
+      expect(definition.States.CheckTaskStatus).toMatchObject({ Type: 'Choice' });
+      expect(definition.States.TaskSucceeded).toMatchObject({ Type: 'Succeed' });
+      expect(definition.States.TaskFailed).toMatchObject({ Type: 'Fail' });
     });
   });
 
