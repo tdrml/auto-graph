@@ -39,13 +39,28 @@ export class GitHubClient {
   ): Promise<CreateRepoResult> {
     const log = correlationId ? this.logger.withCorrelationId(correlationId) : this.logger;
     log.info('github.createRepo', { org, name });
-    const { data } = await this.octokit.repos.createInOrg({
-      org,
-      name,
-      description,
-      private: true,
-      auto_init: true,
-    });
+
+    let data;
+    try {
+      ({ data } = await this.octokit.repos.createInOrg({
+        org,
+        name,
+        description,
+        private: true,
+        auto_init: true,
+      }));
+    } catch (err: unknown) {
+      const status = (err as { status?: number }).status;
+      if (status !== 404) throw err;
+      log.info('github.createRepo: org endpoint returned 404, falling back to user repo', { org, name });
+      ({ data } = await this.octokit.repos.createForAuthenticatedUser({
+        name,
+        description,
+        private: true,
+        auto_init: true,
+      }));
+    }
+
     return {
       id: data.id,
       name: data.name,
