@@ -24,6 +24,11 @@ export default defineConfig({
         },
       },
       {
+        resolve: {
+          alias: {
+            '@auto-graph/core': resolve('./packages/core/src/index.ts'),
+          },
+        },
         test: {
           name: 'worker',
           root: './packages/worker',

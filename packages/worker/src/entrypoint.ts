@@ -5,7 +5,6 @@ import type { WorkerEnv, WorkerModule } from './types.js';
 import { exec, spawn } from './exec.js';
 
 const REQUIRED_ENV_VARS = [
-  'SYSTEM_PROMPT',
   'REPO_NAME',
   'GITHUB_TOKEN',
   'ANTHROPIC_API_KEY',
@@ -21,8 +20,13 @@ export function parseEnv(): WorkerEnv {
     }
   }
 
+  // SYSTEM_PROMPT can be provided directly or fetched from DynamoDB via RUN_ID
+  if (!process.env['SYSTEM_PROMPT'] && !process.env['RUN_ID']) {
+    throw new Error('Either SYSTEM_PROMPT or RUN_ID must be set');
+  }
+
   return {
-    SYSTEM_PROMPT: process.env['SYSTEM_PROMPT']!,
+    SYSTEM_PROMPT: process.env['SYSTEM_PROMPT'] ?? '',
     REPO_NAME: process.env['REPO_NAME']!,
     GITHUB_TOKEN: process.env['GITHUB_TOKEN']!,
     ANTHROPIC_API_KEY: process.env['ANTHROPIC_API_KEY']!,
@@ -30,11 +34,36 @@ export function parseEnv(): WorkerEnv {
     WORKER_TYPE: process.env['WORKER_TYPE']!,
     PROJECT_ID: process.env['PROJECT_ID']!,
     RUN_ID: process.env['RUN_ID'],
+    AWS_REGION: process.env['AWS_REGION'],
+    DYNAMODB_TABLE_PREFIX: process.env['DYNAMODB_TABLE_PREFIX'],
     CHAPTER_NUMBER: process.env['CHAPTER_NUMBER'],
     BRANCH_NAME: process.env['BRANCH_NAME'],
     PR_NUMBER: process.env['PR_NUMBER'],
     DRY_RUN: process.env['DRY_RUN'],
   };
+}
+
+export async function resolveSystemPrompt(env: WorkerEnv): Promise<string> {
+  if (env.SYSTEM_PROMPT) {
+    return decodeSystemPrompt(env.SYSTEM_PROMPT);
+  }
+
+  // Fetch from DynamoDB
+  if (!env.RUN_ID || !env.AWS_REGION || !env.DYNAMODB_TABLE_PREFIX) {
+    throw new Error('RUN_ID, AWS_REGION, and DYNAMODB_TABLE_PREFIX are required to fetch prompt from DynamoDB');
+  }
+
+  const { createDynamoClient, TaskOutputService } = await import('@auto-graph/core');
+  const client = createDynamoClient(env.AWS_REGION);
+  const service = new TaskOutputService(client, env.DYNAMODB_TABLE_PREFIX);
+  const outputs = await service.getByRun(env.RUN_ID);
+  const promptOutput = outputs.find((o) => o.outputType === 'system-prompt');
+
+  if (!promptOutput) {
+    throw new Error(`No system-prompt found in task outputs for run ${env.RUN_ID}`);
+  }
+
+  return promptOutput.content;
 }
 
 export async function loadWorker(workerType: string): Promise<WorkerModule> {
@@ -105,7 +134,7 @@ export async function main(): Promise<void> {
   const worker = await loadWorker(env.WORKER_TYPE);
   await worker.prepare(repoDir, env);
 
-  const systemPrompt = decodeSystemPrompt(env.SYSTEM_PROMPT);
+  const systemPrompt = await resolveSystemPrompt(env);
 
   let exitCode = 0;
 

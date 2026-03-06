@@ -96,9 +96,18 @@ export const handler = withSQSHandler(async (workItem, context) => {
     prNumber,
   });
 
-  const systemPromptBase64 = Buffer.from(systemPrompt).toString('base64');
-
   const runId = ulid();
+  const now = new Date().toISOString();
+
+  await taskOutputService.save({
+    runId,
+    outputType: 'system-prompt',
+    projectId,
+    content: systemPrompt,
+    contentLength: systemPrompt.length,
+    createdAt: now,
+  });
+
   const taskArn = await launchECSTask({
     taskDefinition: editorTaskDefArn,
     command: ['claude', '-p', '$SYSTEM_PROMPT'],
@@ -108,16 +117,15 @@ export const handler = withSQSHandler(async (workItem, context) => {
       CHAPTER_NUMBER: String(node.chapterNumber),
       BRANCH_NAME: branchName,
       PR_NUMBER: String(prNumber),
-      GITHUB_TOKEN: config.GITHUB_TOKEN,
-      ANTHROPIC_API_KEY: config.ANTHROPIC_API_KEY,
-      SYSTEM_PROMPT: systemPromptBase64,
+      RUN_ID: runId,
+      AWS_REGION: config.AWS_REGION,
+      DYNAMODB_TABLE_PREFIX: config.DYNAMODB_TABLE_PREFIX,
     },
     config,
     stateMachineArn: process.env['STATE_MACHINE_ARN'],
     runId,
     projectId,
   });
-  const now = new Date().toISOString();
 
   await agentRunService.create({
     runId,
@@ -127,15 +135,6 @@ export const handler = withSQSHandler(async (workItem, context) => {
     nodeId,
     status: 'RUNNING',
     startedAt: now,
-  });
-
-  await taskOutputService.save({
-    runId,
-    outputType: 'system-prompt',
-    projectId,
-    content: systemPrompt,
-    contentLength: systemPrompt.length,
-    createdAt: now,
   });
 
   await taskGraphService.updateNodeStatus(projectId, taskGraph.version, nodeId, 'REVIEWING', runId);

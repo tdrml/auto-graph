@@ -9,6 +9,19 @@ vi.mock('node:child_process', () => ({
   spawnSync: vi.fn().mockReturnValue({ status: 0 }),
 }));
 
+const { mockGetByRun, mockCreateDynamoClient, MockTaskOutputService, mockTaskOutputServiceInstance } = vi.hoisted(() => {
+  const mockGetByRun = vi.fn();
+  const mockTaskOutputServiceInstance = { getByRun: mockGetByRun };
+  const mockCreateDynamoClient = vi.fn().mockReturnValue({});
+  const MockTaskOutputService = vi.fn().mockReturnValue(mockTaskOutputServiceInstance);
+  return { mockGetByRun, mockTaskOutputServiceInstance, mockCreateDynamoClient, MockTaskOutputService };
+});
+
+vi.mock('@auto-graph/core', () => ({
+  createDynamoClient: mockCreateDynamoClient,
+  TaskOutputService: MockTaskOutputService,
+}));
+
 vi.mock('../workers/outliner.js', () => ({
   prepare: vi.fn().mockResolvedValue(undefined),
   finalize: vi.fn().mockResolvedValue(undefined),
@@ -48,6 +61,7 @@ import {
   authenticateGitHub,
   cloneRepo,
   decodeSystemPrompt,
+  resolveSystemPrompt,
   runClaude,
 } from '../entrypoint.js';
 
@@ -63,9 +77,12 @@ const baseEnv: Record<string, string> = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockGetByRun.mockReset();
+  mockCreateDynamoClient.mockReturnValue({});
+  MockTaskOutputService.mockReturnValue(mockTaskOutputServiceInstance);
 
   for (const key of Object.keys(process.env)) {
-    if (key in baseEnv || key === 'RUN_ID' || key === 'CHAPTER_NUMBER' || key === 'BRANCH_NAME' || key === 'PR_NUMBER' || key === 'DRY_RUN') {
+    if (key in baseEnv || key === 'RUN_ID' || key === 'CHAPTER_NUMBER' || key === 'BRANCH_NAME' || key === 'PR_NUMBER' || key === 'DRY_RUN' || key === 'AWS_REGION' || key === 'DYNAMODB_TABLE_PREFIX') {
       delete process.env[key];
     }
   }
@@ -108,9 +125,18 @@ describe('parseEnv', () => {
     expect(env.DRY_RUN).toBe('true');
   });
 
-  it('throws when SYSTEM_PROMPT is missing', () => {
+  it('throws when both SYSTEM_PROMPT and RUN_ID are missing', () => {
     delete process.env['SYSTEM_PROMPT'];
-    expect(() => parseEnv()).toThrow('Missing required environment variable: SYSTEM_PROMPT');
+    delete process.env['RUN_ID'];
+    expect(() => parseEnv()).toThrow('Either SYSTEM_PROMPT or RUN_ID must be set');
+  });
+
+  it('accepts RUN_ID when SYSTEM_PROMPT is missing', () => {
+    delete process.env['SYSTEM_PROMPT'];
+    process.env['RUN_ID'] = 'run-123';
+    const env = parseEnv();
+    expect(env.SYSTEM_PROMPT).toBe('');
+    expect(env.RUN_ID).toBe('run-123');
   });
 
   it('throws when REPO_NAME is missing', () => {
@@ -281,5 +307,91 @@ describe('runClaude', () => {
     vi.mocked(spawn).mockReturnValue(1);
     const exitCode = runClaude('my prompt', '/tmp/repo');
     expect(exitCode).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// resolveSystemPrompt
+// ---------------------------------------------------------------------------
+
+describe('resolveSystemPrompt', () => {
+  const baseWorkerEnv = {
+    SYSTEM_PROMPT: '',
+    REPO_NAME: 'my-novel',
+    GITHUB_TOKEN: 'ghp_test123',
+    ANTHROPIC_API_KEY: 'sk-ant-test',
+    GITHUB_ORG: 'test-org',
+    WORKER_TYPE: 'writer',
+    PROJECT_ID: 'proj-001',
+  };
+
+  it('returns decoded prompt when SYSTEM_PROMPT is set', async () => {
+    const original = 'You are a helpful writer.';
+    const encoded = Buffer.from(original).toString('base64');
+    const env = { ...baseWorkerEnv, SYSTEM_PROMPT: encoded };
+
+    const result = await resolveSystemPrompt(env);
+
+    expect(result).toBe(original);
+    expect(mockCreateDynamoClient).not.toHaveBeenCalled();
+  });
+
+  it('fetches prompt from DynamoDB when only RUN_ID is set', async () => {
+    const env = {
+      ...baseWorkerEnv,
+      RUN_ID: 'run-abc',
+      AWS_REGION: 'us-east-1',
+      DYNAMODB_TABLE_PREFIX: 'test',
+    };
+    mockGetByRun.mockResolvedValueOnce([
+      { outputType: 'system-prompt', content: 'fetched prompt content', runId: 'run-abc', projectId: 'proj-001', contentLength: 21, createdAt: '2024-01-01T00:00:00.000Z' },
+    ]);
+
+    const result = await resolveSystemPrompt(env);
+
+    expect(mockCreateDynamoClient).toHaveBeenCalledWith('us-east-1');
+    expect(MockTaskOutputService).toHaveBeenCalled();
+    expect(mockGetByRun).toHaveBeenCalledWith('run-abc');
+    expect(result).toBe('fetched prompt content');
+  });
+
+  it('throws when no system-prompt output exists in DynamoDB', async () => {
+    const env = {
+      ...baseWorkerEnv,
+      RUN_ID: 'run-xyz',
+      AWS_REGION: 'us-east-1',
+      DYNAMODB_TABLE_PREFIX: 'test',
+    };
+    mockGetByRun.mockResolvedValueOnce([
+      { outputType: 'other-output', content: 'something else', runId: 'run-xyz', projectId: 'proj-001', contentLength: 14, createdAt: '2024-01-01T00:00:00.000Z' },
+    ]);
+
+    await expect(resolveSystemPrompt(env)).rejects.toThrow(
+      'No system-prompt found in task outputs for run run-xyz',
+    );
+  });
+
+  it('throws when RUN_ID is missing and SYSTEM_PROMPT is not set', async () => {
+    const env = { ...baseWorkerEnv, AWS_REGION: 'us-east-1', DYNAMODB_TABLE_PREFIX: 'test' };
+
+    await expect(resolveSystemPrompt(env)).rejects.toThrow(
+      'RUN_ID, AWS_REGION, and DYNAMODB_TABLE_PREFIX are required to fetch prompt from DynamoDB',
+    );
+  });
+
+  it('throws when AWS_REGION is missing and SYSTEM_PROMPT is not set', async () => {
+    const env = { ...baseWorkerEnv, RUN_ID: 'run-abc', DYNAMODB_TABLE_PREFIX: 'test' };
+
+    await expect(resolveSystemPrompt(env)).rejects.toThrow(
+      'RUN_ID, AWS_REGION, and DYNAMODB_TABLE_PREFIX are required to fetch prompt from DynamoDB',
+    );
+  });
+
+  it('throws when DYNAMODB_TABLE_PREFIX is missing and SYSTEM_PROMPT is not set', async () => {
+    const env = { ...baseWorkerEnv, RUN_ID: 'run-abc', AWS_REGION: 'us-east-1' };
+
+    await expect(resolveSystemPrompt(env)).rejects.toThrow(
+      'RUN_ID, AWS_REGION, and DYNAMODB_TABLE_PREFIX are required to fetch prompt from DynamoDB',
+    );
   });
 });
