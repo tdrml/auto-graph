@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import type { WorkerEnv, WorkerModule } from './types.js';
 import { exec, spawn } from './exec.js';
-import { createDynamoClient, TaskOutputService } from '@auto-graph/core';
 
 const REQUIRED_ENV_VARS = [
   'REPO_NAME',
@@ -54,6 +53,7 @@ export async function resolveSystemPrompt(env: WorkerEnv): Promise<string> {
     throw new Error('RUN_ID, AWS_REGION, and DYNAMODB_TABLE_PREFIX are required to fetch prompt from DynamoDB');
   }
 
+  const { createDynamoClient, TaskOutputService } = await import('@auto-graph/core');
   const client = createDynamoClient(env.AWS_REGION);
   const service = new TaskOutputService(client, env.DYNAMODB_TABLE_PREFIX);
   const outputs = await service.getByRun(env.RUN_ID);
