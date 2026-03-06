@@ -53,9 +53,7 @@ export async function resolveSystemPrompt(env: WorkerEnv): Promise<string> {
     throw new Error('RUN_ID, AWS_REGION, and DYNAMODB_TABLE_PREFIX are required to fetch prompt from DynamoDB');
   }
 
-  // Use a variable to prevent Vite from statically resolving the workspace package
-  const corePkg = '@auto-graph/core';
-  const { createDynamoClient, TaskOutputService } = await import(corePkg);
+  const { createDynamoClient, TaskOutputService } = await import('@auto-graph/core');
   const client = createDynamoClient(env.AWS_REGION);
   const service = new TaskOutputService(client, env.DYNAMODB_TABLE_PREFIX);
   const outputs = await service.getByRun(env.RUN_ID);
