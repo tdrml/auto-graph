@@ -36,7 +36,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
 
   const readyNodes = await taskGraphService.getReadyNodes(projectId);
 
-  const concurrencyLimit = project.config.concurrencyLimit ?? 3;
+  const concurrencyLimit = project.config.concurrencyLimit ?? 1;
   const availableSlots = Math.max(0, concurrencyLimit - activeCount);
   const toTrigger = readyNodes.slice(0, availableSlots);
 

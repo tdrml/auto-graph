@@ -139,6 +139,7 @@ let mockTaskGraphServiceMethods: {
 };
 let mockGitHubClientMethods: {
   createIssue: ReturnType<typeof vi.fn>;
+  listIssues: ReturnType<typeof vi.fn>;
 };
 
 // Ready nodes (node-1 and node-2 have no dependencies)
@@ -170,6 +171,7 @@ beforeEach(() => {
       .mockResolvedValueOnce(makeIssueResult(1, 'Chapter 1: The Gunslinger'))
       .mockResolvedValueOnce(makeIssueResult(2, 'Chapter 2: The Man in Black'))
       .mockResolvedValueOnce(makeIssueResult(3, 'Chapter 3: The Dark Tower')),
+    listIssues: vi.fn().mockResolvedValue([]),
   };
   vi.mocked(createGitHubClient).mockReturnValue(mockGitHubClientMethods as never);
 
@@ -398,6 +400,34 @@ describe('CREATE_ISSUES — happy path', () => {
     const result = await handler(event, {} as never, () => {});
 
     expect(result).toBeUndefined();
+  });
+
+  it('reuses existing GitHub issues on retry instead of creating duplicates', async () => {
+    // Simulate a retry where ch1 and ch2 issues already exist in GitHub
+    mockGitHubClientMethods.listIssues.mockResolvedValueOnce([
+      makeIssueResult(10, 'Chapter 1: The Gunslinger'),
+      makeIssueResult(11, 'Chapter 2: The Man in Black'),
+    ]);
+
+    mockGitHubClientMethods.createIssue
+      .mockReset()
+      .mockResolvedValueOnce(makeIssueResult(12, 'Chapter 3: The Dark Tower'));
+
+    const workItem = { type: 'CREATE_ISSUES' as const, projectId: 'proj-123' };
+    const event = makeEvent([makeRecord(workItem)]);
+
+    await handler(event, {} as never, () => {});
+
+    // Only ch3 should be created — ch1 and ch2 were reused
+    expect(mockGitHubClientMethods.createIssue).toHaveBeenCalledTimes(1);
+
+    const [, , issueNumbers] =
+      mockTaskGraphServiceMethods.updateNodesWithIssueNumbers.mock.calls[0]!;
+    expect(issueNumbers).toEqual([
+      { nodeId: 'node-1', issueNumber: 10 },
+      { nodeId: 'node-2', issueNumber: 11 },
+      { nodeId: 'node-3', issueNumber: 12 },
+    ]);
   });
 });
 

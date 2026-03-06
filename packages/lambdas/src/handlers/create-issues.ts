@@ -59,6 +59,15 @@ export const handler = withSQSHandler(async (workItem, context) => {
     return;
   }
 
+  // Fetch existing issues from GitHub to handle retries after partial creation.
+  // A previous invocation may have created issues but timed out before persisting
+  // the issue numbers to DynamoDB, so we match by title to avoid duplicates.
+  const projectLabel = `project:${projectId}`;
+  const existingIssues = await github.listIssues(repo, [projectLabel]);
+  const existingByTitle = new Map(
+    existingIssues.map((i) => [i.title, i.number]),
+  );
+
   // Create GitHub issues sequentially to respect rate limits
   const issueNumbers: { nodeId: string; issueNumber: number }[] = [];
 
@@ -70,7 +79,20 @@ export const handler = withSQSHandler(async (workItem, context) => {
     }
 
     const title = `Chapter ${node.chapterNumber}: ${node.title}`;
-    const labels = ['chapter', `project:${projectId}`, 'status:pending'];
+
+    // Reuse existing GitHub issue if one was already created in a previous attempt
+    const existingNumber = existingByTitle.get(title);
+    if (existingNumber !== undefined) {
+      issueNumbers.push({ nodeId: node.nodeId, issueNumber: existingNumber });
+      logger.info('Reusing existing GitHub issue', {
+        nodeId: node.nodeId,
+        chapterNumber: node.chapterNumber,
+        issueNumber: existingNumber,
+      });
+      continue;
+    }
+
+    const labels = ['chapter', projectLabel, 'status:pending'];
 
     const depLines = node.dependencies.map((depId) => {
       const depNode = taskGraph.nodes.find((n) => n.nodeId === depId);
@@ -108,7 +130,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
 
   // Identify ready chapters and enqueue first batch
   const readyNodes = await taskGraphService.getReadyNodes(projectId);
-  const concurrencyLimit = project.config.concurrencyLimit ?? 3;
+  const concurrencyLimit = project.config.concurrencyLimit ?? 1;
   const firstBatch = readyNodes.slice(0, concurrencyLimit);
 
   for (const node of firstBatch) {
