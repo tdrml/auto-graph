@@ -62,10 +62,15 @@ export function configureGit(): void {
 }
 
 export function authenticateGitHub(token: string): void {
+  // gh CLI refuses --with-token when GITHUB_TOKEN is already in the env,
+  // so temporarily clear it for the login call.
+  const saved = process.env['GITHUB_TOKEN'];
+  delete process.env['GITHUB_TOKEN'];
   const result = spawnSync('gh', ['auth', 'login', '--with-token'], {
     input: token,
     stdio: ['pipe', 'inherit', 'inherit'],
   });
+  if (saved !== undefined) process.env['GITHUB_TOKEN'] = saved;
   if (result.status !== 0) {
     throw new Error(`gh auth login failed with exit code ${result.status}`);
   }
