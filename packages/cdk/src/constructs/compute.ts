@@ -2,6 +2,7 @@ import { Construct } from 'constructs';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as ecr from 'aws-cdk-lib/aws-ecr';
+import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 
 export interface ComputeProps {
@@ -11,6 +12,7 @@ export interface ComputeProps {
   githubTokenSecret: secretsmanager.ISecret;
   anthropicApiKeySecret: secretsmanager.ISecret;
   githubOrg: string;
+  taskOutputsTable: dynamodb.ITableV2;
 }
 
 interface TaskConfig {
@@ -44,7 +46,7 @@ export class ComputeCluster extends Construct {
   constructor(scope: Construct, id: string, props: ComputeProps) {
     super(scope, id);
 
-    const { prefix, vpc, workersRepository, githubTokenSecret, anthropicApiKeySecret, githubOrg } = props;
+    const { prefix, vpc, workersRepository, githubTokenSecret, anthropicApiKeySecret, githubOrg, taskOutputsTable } = props;
 
     this.cluster = new ecs.Cluster(this, 'Cluster', {
       clusterName: `${prefix}-cluster`,
@@ -74,6 +76,9 @@ export class ComputeCluster extends Construct {
       // Grant read access to secrets for the task role (runtime access by container code)
       githubTokenSecret.grantRead(taskDef.taskRole);
       anthropicApiKeySecret.grantRead(taskDef.taskRole);
+
+      // Grant read access to task outputs table (worker fetches system prompt from DynamoDB)
+      taskOutputsTable.grantReadData(taskDef.taskRole);
 
       taskDef.addContainer(toPascalCase(config.name), {
         containerName: config.name,
