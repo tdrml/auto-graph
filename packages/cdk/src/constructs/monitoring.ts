@@ -3,11 +3,10 @@ import { Construct } from 'constructs';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import * as cw_actions from 'aws-cdk-lib/aws-cloudwatch-actions';
 import * as sns from 'aws-cdk-lib/aws-sns';
-import type * as sqs from 'aws-cdk-lib/aws-sqs';
 import type * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import type * as sfn from 'aws-cdk-lib/aws-stepfunctions';
 import type { ComputeCluster } from './compute.js';
-import type { QueueConstruct, MessageType } from './queue.js';
+import type { QueueConstruct } from './queue.js';
 
 export interface MonitoringProps {
   prefix: string;
