@@ -37,10 +37,38 @@ export const handler = withSQSHandler(async (workItem, context) => {
     project.config.targetWordCount / project.config.chapterCount,
   );
 
+  // Idempotency: skip if issues were already created for this task graph
+  const alreadyCreated = taskGraph.nodes.every((n) => n.issueNumber !== undefined);
+  if (alreadyCreated) {
+    logger.info('Issues already created, skipping to trigger phase', { projectId });
+
+    const readyNodes = await taskGraphService.getReadyNodes(projectId);
+    const concurrencyLimit = project.config.concurrencyLimit ?? 1;
+    const firstBatch = readyNodes.slice(0, concurrencyLimit);
+
+    for (const node of firstBatch) {
+      await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+        type: 'TRIGGER_CHAPTER',
+        projectId,
+        nodeId: node.nodeId,
+        chapterNumber: node.chapterNumber,
+      });
+    }
+
+    await projectService.updateStatus(projectId, 'WRITING');
+    return;
+  }
+
   // Create GitHub issues sequentially to respect rate limits
   const issueNumbers: { nodeId: string; issueNumber: number }[] = [];
 
   for (const node of taskGraph.nodes) {
+    // Skip nodes that already have an issue number (partial retry)
+    if (node.issueNumber !== undefined) {
+      issueNumbers.push({ nodeId: node.nodeId, issueNumber: node.issueNumber });
+      continue;
+    }
+
     const title = `Chapter ${node.chapterNumber}: ${node.title}`;
     const labels = ['chapter', `project:${projectId}`, 'status:pending'];
 

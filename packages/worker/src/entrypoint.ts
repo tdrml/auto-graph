@@ -37,6 +37,7 @@ export function parseEnv(): WorkerEnv {
     CHAPTER_NUMBER: process.env['CHAPTER_NUMBER'],
     BRANCH_NAME: process.env['BRANCH_NAME'],
     PR_NUMBER: process.env['PR_NUMBER'],
+    ISSUE_NUMBER: process.env['ISSUE_NUMBER'],
     DRY_RUN: process.env['DRY_RUN'],
   };
 }

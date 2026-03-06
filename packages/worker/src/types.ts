@@ -11,6 +11,7 @@ export interface WorkerEnv {
   CHAPTER_NUMBER?: string | undefined;
   BRANCH_NAME?: string | undefined;
   PR_NUMBER?: string | undefined;
+  ISSUE_NUMBER?: string | undefined;
   DRY_RUN?: string | undefined;
 }
 

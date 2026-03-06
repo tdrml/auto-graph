@@ -42,7 +42,7 @@ const SQS_HANDLERS: SqsHandlerConfig[] = [
   { name: 'bootstrap-repo', timeout: 60 },
   { name: 'generate-outline', timeout: 60 },
   { name: 'plan-chapters', timeout: 60 },
-  { name: 'create-issues', timeout: 60 },
+  { name: 'create-issues', timeout: 600 },
   { name: 'trigger-chapter', timeout: 60 },
   { name: 'trigger-next-chapter', timeout: 60 },
   { name: 'reconcile', timeout: 120 },

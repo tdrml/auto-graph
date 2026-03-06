@@ -156,6 +156,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
       REPO_NAME: project.repoName,
       CHAPTER_NUMBER: String(chapterNumber),
       BRANCH_NAME: `chapter-${paddedChapter}`,
+      ISSUE_NUMBER: node.issueNumber !== undefined ? String(node.issueNumber) : '',
       RUN_ID: runId,
       AWS_REGION: config.AWS_REGION,
       DYNAMODB_TABLE_PREFIX: config.DYNAMODB_TABLE_PREFIX,
