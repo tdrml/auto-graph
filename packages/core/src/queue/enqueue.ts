@@ -50,12 +50,15 @@ export async function enqueue(
     options?.deduplicationId ??
     `${workItem.type}-${projectId ?? 'global'}-${Date.now()}`;
 
+  // FIFO queues do not support per-message DelaySeconds — silently ignore it.
+  const isFifo = queueUrl.endsWith('.fifo');
+
   const command = new SendMessageCommand({
     QueueUrl: queueUrl,
     MessageBody: JSON.stringify(workItem),
     MessageGroupId: messageGroupId,
     MessageDeduplicationId: deduplicationId,
-    ...(options?.delaySeconds !== undefined && { DelaySeconds: options.delaySeconds }),
+    ...(!isFifo && options?.delaySeconds !== undefined && { DelaySeconds: options.delaySeconds }),
   });
 
   await client.send(command);
