@@ -52,6 +52,7 @@ export class AutoGraphStack extends Stack {
       githubTokenSecret: this.secrets.githubToken,
       anthropicApiKeySecret: this.secrets.anthropicApiKey,
       githubOrg,
+      taskOutputsTable: this.database.taskOutputsTable,
     });
 
     this.functions = new AutoGraphFunctions(this, 'Functions', {
