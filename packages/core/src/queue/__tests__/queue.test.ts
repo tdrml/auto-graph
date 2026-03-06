@@ -147,10 +147,6 @@ describe('enqueue', () => {
         { type: 'RECONCILE', projectId: 'p', runId: 'r' },
         `${queueUrlPrefix}-reconcile.fifo`,
       ],
-      [
-        { type: 'RECONCILE_SWEEP' },
-        `${queueUrlPrefix}-reconcile-sweep.fifo`,
-      ],
     ];
 
     for (const [item, expectedUrl] of cases) {

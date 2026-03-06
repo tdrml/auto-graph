@@ -103,8 +103,8 @@ describe('AutoGraphStack', () => {
   });
 
   describe('SQS queues', () => {
-    it('creates 24 FIFO queues (12 work queues + 12 DLQs)', () => {
-      template.resourceCountIs('AWS::SQS::Queue', 24);
+    it('creates 26 FIFO queues (13 work queues + 13 DLQs)', () => {
+      template.resourceCountIs('AWS::SQS::Queue', 26);
     });
 
     it('creates per-type work queues with correct properties', () => {
@@ -120,6 +120,7 @@ describe('AutoGraphStack', () => {
         'revise-chapter',
         'merge-chapter',
         'continuity-check',
+        'final-review',
       ];
 
       for (const type of types) {
@@ -357,8 +358,8 @@ describe('AutoGraphStack', () => {
   });
 
   describe('CloudWatch alarms', () => {
-    it('creates 15 CloudWatch alarms (12 per-type DLQ + 3 operational)', () => {
-      template.resourceCountIs('AWS::CloudWatch::Alarm', 15);
+    it('creates 16 CloudWatch alarms (13 per-type DLQ + 3 operational)', () => {
+      template.resourceCountIs('AWS::CloudWatch::Alarm', 16);
     });
 
     it('creates a composite alarm for any DLQ messages', () => {
