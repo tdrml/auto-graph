@@ -27,6 +27,7 @@ export interface FunctionsProps {
   compute: ComputeCluster;
   githubTokenSecret: secretsmanager.ISecret;
   anthropicApiKeySecret: secretsmanager.ISecret;
+  webhookSecret: secretsmanager.ISecret;
   githubOrg: string;
   orchestrationRepo: string;
   logLevel: string;
@@ -86,6 +87,7 @@ export class AutoGraphFunctions extends Construct {
       compute,
       githubTokenSecret,
       anthropicApiKeySecret,
+      webhookSecret,
       githubOrg,
       orchestrationRepo,
       logLevel,
@@ -128,7 +130,10 @@ export class AutoGraphFunctions extends Construct {
       timeout: Duration.seconds(60),
       memorySize: 256,
       bundling,
-      environment: commonEnv,
+      environment: {
+        ...commonEnv,
+        GITHUB_WEBHOOK_SECRET: webhookSecret.secretValue.unsafeUnwrap(),
+      },
     });
 
     // Create reconcile-enqueuer — triggered via EventBridge schedule

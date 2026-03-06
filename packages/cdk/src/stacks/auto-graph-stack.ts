@@ -61,6 +61,7 @@ export class AutoGraphStack extends Stack {
       compute: this.compute,
       githubTokenSecret: this.secrets.githubToken,
       anthropicApiKeySecret: this.secrets.anthropicApiKey,
+      webhookSecret: this.secrets.webhookSecret,
       githubOrg,
       orchestrationRepo,
       logLevel,
