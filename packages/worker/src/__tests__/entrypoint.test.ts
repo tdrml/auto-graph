@@ -215,18 +215,18 @@ describe('configureGit', () => {
 // ---------------------------------------------------------------------------
 
 describe('authenticateGitHub', () => {
-  it('pipes the token to gh auth login via stdin', () => {
+  it('runs gh auth status to verify token', () => {
     authenticateGitHub('ghp_mytoken');
     expect(vi.mocked(spawnSync)).toHaveBeenCalledWith(
       'gh',
-      ['auth', 'login', '--with-token'],
-      { input: 'ghp_mytoken', stdio: ['pipe', 'inherit', 'inherit'] },
+      ['auth', 'status'],
+      expect.objectContaining({ stdio: ['pipe', 'inherit', 'inherit'] }),
     );
   });
 
-  it('throws when gh auth login fails', () => {
+  it('throws when gh auth status fails', () => {
     vi.mocked(spawnSync).mockReturnValueOnce({ status: 1 } as ReturnType<typeof spawnSync>);
-    expect(() => authenticateGitHub('ghp_mytoken')).toThrow('gh auth login failed with exit code 1');
+    expect(() => authenticateGitHub('ghp_mytoken')).toThrow('gh auth status check failed with exit code 1');
   });
 });
 
