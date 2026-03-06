@@ -11,8 +11,8 @@ COPY pnpm-workspace.yaml package.json pnpm-lock.yaml tsconfig.base.json ./
 COPY packages/core/package.json packages/core/
 COPY packages/worker/package.json packages/worker/
 
-# Install dependencies
-RUN pnpm install --frozen-lockfile
+# Install dependencies (shamefully-hoist for flat node_modules in Docker)
+RUN pnpm install --frozen-lockfile --shamefully-hoist
 
 # Copy source files
 COPY packages/core/src packages/core/src
