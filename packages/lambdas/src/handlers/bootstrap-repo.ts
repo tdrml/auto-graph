@@ -1,5 +1,5 @@
 import { createDynamoClient, ProjectService, createGitHubClient, enqueue } from '@auto-graph/core';
-import { withSQSHandler } from '../shared/index.js';
+import { withSQSHandler, UnhandledWorkItemError } from '../shared/index.js';
 
 function randomSuffix(): string {
   return Math.random().toString(36).slice(2, 6);
@@ -18,8 +18,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
   const { logger, config } = context;
 
   if (workItem.type !== 'BOOTSTRAP_REPO') {
-    logger.warn('Unexpected work item type', { type: workItem.type });
-    return;
+    throw new UnhandledWorkItemError(workItem.type);
   }
 
   const { projectId } = workItem;

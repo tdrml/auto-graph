@@ -10,7 +10,7 @@ import {
   validateWordCount,
 } from '@auto-graph/core';
 import type { TaskNode, TaskGraphEdge } from '@auto-graph/core';
-import { withSQSHandler, getECSTaskStatus } from '../shared/index.js';
+import { withSQSHandler, UnhandledWorkItemError, getECSTaskStatus } from '../shared/index.js';
 
 // ---------------------------------------------------------------------------
 // Parser for outline/task-graph.json produced by the planner ECS task
@@ -74,8 +74,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
   const { logger, config } = context;
 
   if (workItem.type !== 'RECONCILE') {
-    logger.warn('Unexpected work item type', { type: workItem.type });
-    return;
+    throw new UnhandledWorkItemError(workItem.type);
   }
 
   const { projectId, runId } = workItem;

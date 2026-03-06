@@ -316,7 +316,7 @@ describe('error handling', () => {
     expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-gh-fail' }] });
   });
 
-  it('ignores non-BOOTSTRAP_PROJECT work items gracefully', async () => {
+  it('reports non-BOOTSTRAP_PROJECT work items as batch failures', async () => {
     const workItem = {
       type: 'GENERATE_OUTLINE' as const,
       projectId: 'proj-123',
@@ -325,7 +325,7 @@ describe('error handling', () => {
 
     const result = await handler(event, {} as never, () => {});
 
-    expect(result).toBeUndefined();
+    expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-1' }] });
     expect(mockProjectServiceMethods.create).not.toHaveBeenCalled();
     expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
   });

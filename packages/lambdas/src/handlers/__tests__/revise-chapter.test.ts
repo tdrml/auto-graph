@@ -618,13 +618,13 @@ describe('REVISE_CHAPTER — error handling', () => {
     expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-enqueue-fail' }] });
   });
 
-  it('ignores non-REVISE_CHAPTER work items gracefully', async () => {
+  it('reports non-REVISE_CHAPTER work items as batch failures', async () => {
     const wrongItem = { type: 'PLAN_CHAPTERS' as const, projectId: 'proj-123' };
     const event = makeEvent([makeRecord(wrongItem)]);
 
     const result = await handler(event, {} as never, () => {});
 
-    expect(result).toBeUndefined();
+    expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-1' }] });
     expect(mockProjectServiceMethods.get).not.toHaveBeenCalled();
     expect(vi.mocked(launchECSTask)).not.toHaveBeenCalled();
     expect(vi.mocked(enqueue)).not.toHaveBeenCalled();

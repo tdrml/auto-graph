@@ -3,6 +3,13 @@ import { createLogger, parseWorkItem, loadEnvironmentConfig } from '@auto-graph/
 import type { WorkItem } from '@auto-graph/core';
 import type { HandlerContext } from './types.js';
 
+export class UnhandledWorkItemError extends Error {
+  constructor(type: string) {
+    super(`Unhandled work item type: ${type}`);
+    this.name = 'UnhandledWorkItemError';
+  }
+}
+
 export function withSQSHandler(
   handler: (workItem: WorkItem, context: HandlerContext) => Promise<void>,
 ): SQSHandler {
@@ -32,11 +39,18 @@ export function withSQSHandler(
       try {
         await handler(workItem, { logger, correlationId, config });
       } catch (err) {
-        logger.error('Handler failed for SQS record', {
-          error: err instanceof Error ? err : new Error(String(err)),
-          messageId: record.messageId,
-          workItemType: workItem.type,
-        });
+        if (err instanceof UnhandledWorkItemError) {
+          logger.debug('Skipping unhandled work item type', {
+            messageId: record.messageId,
+            workItemType: workItem.type,
+          });
+        } else {
+          logger.error('Handler failed for SQS record', {
+            error: err instanceof Error ? err : new Error(String(err)),
+            messageId: record.messageId,
+            workItemType: workItem.type,
+          });
+        }
         failedMessageIds.push(record.messageId);
       }
     }

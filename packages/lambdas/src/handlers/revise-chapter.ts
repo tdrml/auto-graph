@@ -10,14 +10,13 @@ import {
   buildReviserPrompt,
   enqueue,
 } from '@auto-graph/core';
-import { withSQSHandler, launchECSTask } from '../shared/index.js';
+import { withSQSHandler, UnhandledWorkItemError, launchECSTask } from '../shared/index.js';
 
 export const handler = withSQSHandler(async (workItem, context) => {
   const { logger, config } = context;
 
   if (workItem.type !== 'REVISE_CHAPTER') {
-    logger.warn('Unexpected work item type', { type: workItem.type });
-    return;
+    throw new UnhandledWorkItemError(workItem.type);
   }
 
   const { projectId, nodeId, prNumber, reviewComments, revisionRound } = workItem;

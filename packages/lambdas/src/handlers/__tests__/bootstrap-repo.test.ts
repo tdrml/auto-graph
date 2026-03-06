@@ -319,13 +319,13 @@ describe('error handling', () => {
     expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-enqueue-fail' }] });
   });
 
-  it('ignores non-BOOTSTRAP_REPO work items gracefully', async () => {
+  it('reports non-BOOTSTRAP_REPO work items as batch failures', async () => {
     const workItem = { type: 'GENERATE_OUTLINE' as const, projectId: 'proj-123' };
     const event = makeEvent([makeRecord(workItem)]);
 
     const result = await handler(event, {} as never, () => {});
 
-    expect(result).toBeUndefined();
+    expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-1' }] });
     expect(mockProjectServiceMethods.get).not.toHaveBeenCalled();
     expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
   });

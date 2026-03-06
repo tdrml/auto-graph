@@ -9,7 +9,7 @@ import {
   enqueue,
 } from '@auto-graph/core';
 import type { PRReview } from '@auto-graph/core';
-import { withSQSHandler } from '../shared/index.js';
+import { withSQSHandler, UnhandledWorkItemError } from '../shared/index.js';
 
 const WORD_COUNT_TOLERANCE = 0.2;
 
@@ -32,8 +32,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
   const { logger, config } = context;
 
   if (workItem.type !== 'MERGE_CHAPTER') {
-    logger.warn('Unexpected work item type', { type: workItem.type });
-    return;
+    throw new UnhandledWorkItemError(workItem.type);
   }
 
   const { projectId, nodeId, prNumber } = workItem;

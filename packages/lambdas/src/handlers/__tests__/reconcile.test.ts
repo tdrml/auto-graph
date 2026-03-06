@@ -767,11 +767,11 @@ describe('RECONCILE — error handling', () => {
     expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-no-proj' }] });
   });
 
-  it('ignores non-RECONCILE work items', async () => {
+  it('reports non-RECONCILE work items as batch failures', async () => {
     const workItem = { type: 'PLAN_CHAPTERS' as const, projectId: 'proj-123' };
     const result = await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
 
-    expect(result).toBeUndefined();
+    expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-1' }] });
     expect(mockAgentRunServiceMethods.get).not.toHaveBeenCalled();
   });
 
