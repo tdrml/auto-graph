@@ -392,14 +392,21 @@ describe('buildEditorPrompt', () => {
     expect(result).toContain('CONTINUITY');
   });
 
-  it('instructs posting review via gh CLI', () => {
+  it('instructs posting individual findings via gh pr comment', () => {
     const result = buildEditorPrompt(params);
     expect(result).toContain('gh pr comment');
   });
 
-  it('interpolates the pr number into gh pr comment instructions', () => {
+  it('instructs posting verdict via gh pr review', () => {
+    const result = buildEditorPrompt(params);
+    expect(result).toContain('gh pr review 42 --approve');
+    expect(result).toContain('gh pr review 42 --request-changes');
+  });
+
+  it('interpolates the pr number into gh CLI instructions', () => {
     const result = buildEditorPrompt(params);
     expect(result).toContain('gh pr comment 42');
+    expect(result).toContain('gh pr review 42');
     expect(result).not.toContain('<PR_NUMBER>');
   });
 

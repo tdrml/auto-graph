@@ -18,17 +18,7 @@ export async function prepare(repoDir: string, env: WorkerEnv): Promise<void> {
   }
 }
 
-export async function finalize(repoDir: string, env: WorkerEnv): Promise<void> {
-  const prNumber = env.PR_NUMBER;
-  if (!prNumber) {
-    throw new Error('PR_NUMBER is required for the editor worker');
-  }
-
-  // Submit the PR review as a comment (Claude's output is already committed)
-  const exitCode = spawn('gh', ['pr', 'review', prNumber, '--comment', '--body', 'Editorial review complete.'], {
-    cwd: repoDir,
-  });
-  if (exitCode !== 0) {
-    throw new Error(`gh pr review failed with exit code ${exitCode}`);
-  }
+export async function finalize(_repoDir: string, _env: WorkerEnv): Promise<void> {
+  // No-op: Claude posts the PR review (--approve or --request-changes) during its run.
+  // The reconcile handler reads the review state to determine next steps.
 }

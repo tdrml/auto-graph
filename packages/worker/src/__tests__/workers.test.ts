@@ -199,29 +199,10 @@ describe('editor worker', () => {
     );
   });
 
-  it('finalize submits a PR review comment', async () => {
-    const env = { ...baseEnv, PR_NUMBER: '7' };
-    await editorFinalize('/tmp/repo', env);
-
-    expect(vi.mocked(spawn)).toHaveBeenCalledWith(
-      'gh',
-      ['pr', 'review', '7', '--comment', '--body', 'Editorial review complete.'],
-      expect.objectContaining({ cwd: '/tmp/repo' }),
-    );
-  });
-
-  it('finalize throws when PR_NUMBER is missing', async () => {
-    await expect(editorFinalize('/tmp/repo', baseEnv)).rejects.toThrow(
-      'PR_NUMBER is required for the editor worker',
-    );
-  });
-
-  it('finalize throws when gh pr review fails', async () => {
-    vi.mocked(spawn).mockReturnValueOnce(1);
-    const env = { ...baseEnv, PR_NUMBER: '7' };
-    await expect(editorFinalize('/tmp/repo', env)).rejects.toThrow(
-      'gh pr review failed with exit code 1',
-    );
+  it('finalize is a no-op', async () => {
+    await editorFinalize('/tmp/repo', baseEnv);
+    expect(vi.mocked(exec)).not.toHaveBeenCalled();
+    expect(vi.mocked(spawn)).not.toHaveBeenCalled();
   });
 });
 

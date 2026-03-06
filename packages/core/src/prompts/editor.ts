@@ -77,24 +77,26 @@ If there are no issues in a category, do not post a comment for it.
 
 ### Verdict
 
-After posting all issue comments, post a final verdict comment:
+After posting all issue comments, submit a formal PR review with your verdict. This MUST be a PR review (not a comment) so the pipeline can detect it.
 
 **If the chapter meets all criteria (or has only minor issues):**
 \`\`\`
-gh pr comment ${prNumber} --body "**VERDICT: APPROVE**
+gh pr review ${prNumber} --approve --body "**VERDICT: APPROVE**
 
 Summary: <1-2 sentence overall assessment>"
 \`\`\`
 
 **If the chapter has significant issues requiring revision:**
 \`\`\`
-gh pr comment ${prNumber} --body "**VERDICT: REQUEST_CHANGES**
+gh pr review ${prNumber} --request-changes --body "**VERDICT: REQUEST_CHANGES**
 
 Summary: <1-2 sentence overall assessment>
 
 Required changes:
 - <bullet list of must-fix items>"
 \`\`\`
+
+IMPORTANT: You MUST use \`gh pr review\` with \`--approve\` or \`--request-changes\`, NOT \`gh pr comment\`. The pipeline depends on the PR review state to determine next steps.
 
 ## Instructions
 
