@@ -271,7 +271,7 @@ describe('runClaude', () => {
     const exitCode = runClaude('my prompt', '/tmp/repo');
     expect(vi.mocked(spawn)).toHaveBeenCalledWith(
       'claude',
-      ['-p', 'my prompt', '--dangerously-skip-permissions'],
+      ['-p', 'my prompt', '--dangerously-skip-permissions', '--model', 'claude-opus-4-6'],
       expect.objectContaining({ cwd: '/tmp/repo' }),
     );
     expect(exitCode).toBe(0);
