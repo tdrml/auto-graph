@@ -172,7 +172,7 @@ export const handler: APIGatewayProxyHandler = async (event) => {
     event.headers['X-GitHub-Event'] ?? event.headers['x-github-event'] ?? '';
 
   const webhookSecret = process.env['GITHUB_WEBHOOK_SECRET'] ?? '';
-  const queueUrl = process.env['SQS_QUEUE_URL'] ?? '';
+  const queueUrl = process.env['SQS_QUEUE_URL_PREFIX'] ?? '';
 
   if (!signature || !eventType) {
     return badRequest('Missing required headers');

@@ -103,12 +103,12 @@ export class AutoGraphFunctions extends Construct {
     // Common environment variables for all Lambda functions
     const commonEnv: Record<string, string> = {
       DYNAMODB_TABLE_PREFIX: prefix,
-      SQS_QUEUE_URL: queues.workQueue.queueUrl,
+      SQS_QUEUE_URL_PREFIX: queues.workQueue.queueUrl,
       ECS_CLUSTER_ARN: compute.cluster.clusterArn,
       ECS_SUBNETS: Fn.join(',', vpc.privateSubnets.map((s) => s.subnetId)),
       ECS_SECURITY_GROUPS: compute.taskSecurityGroup.securityGroupId,
-      GITHUB_TOKEN_SECRET_ARN: githubTokenSecret.secretArn,
-      ANTHROPIC_API_KEY_SECRET_ARN: anthropicApiKeySecret.secretArn,
+      GITHUB_TOKEN: SecretValue.secretsManager(githubTokenSecret.secretName).unsafeUnwrap(),
+      ANTHROPIC_API_KEY: SecretValue.secretsManager(anthropicApiKeySecret.secretName).unsafeUnwrap(),
       GITHUB_ORG: githubOrg,
       ORCHESTRATION_REPO: orchestrationRepo,
       LOG_LEVEL: logLevel,
