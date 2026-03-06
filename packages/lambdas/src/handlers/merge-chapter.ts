@@ -16,6 +16,7 @@ const WORD_COUNT_TOLERANCE = 0.2;
 function determineEditorialVerdict(
   reviews: PRReview[],
 ): 'APPROVED' | 'CHANGES_REQUESTED' | 'PENDING' {
+  // Check for formal APPROVED / CHANGES_REQUESTED review states first
   const actionable = reviews
     .filter((r) => r.state === 'APPROVED' || r.state === 'CHANGES_REQUESTED')
     .sort((a, b) => {
@@ -24,8 +25,26 @@ function determineEditorialVerdict(
       return timeB.localeCompare(timeA);
     });
 
-  if (actionable.length === 0) return 'PENDING';
-  return actionable[0]!.state as 'APPROVED' | 'CHANGES_REQUESTED';
+  if (actionable.length > 0) {
+    return actionable[0]!.state as 'APPROVED' | 'CHANGES_REQUESTED';
+  }
+
+  // Fallback: GitHub blocks self-approval, so the editor may submit the
+  // verdict as a COMMENTED review with text-based verdict markers.
+  const commented = reviews
+    .filter((r) => r.state === 'COMMENTED' && r.body)
+    .sort((a, b) => {
+      const timeA = a.submitted_at ?? '';
+      const timeB = b.submitted_at ?? '';
+      return timeB.localeCompare(timeA);
+    });
+
+  for (const cr of commented) {
+    if (cr.body.includes('VERDICT: APPROVE')) return 'APPROVED';
+    if (cr.body.includes('VERDICT: REQUEST_CHANGES')) return 'CHANGES_REQUESTED';
+  }
+
+  return 'PENDING';
 }
 
 export const handler = withSQSHandler(async (workItem, context) => {

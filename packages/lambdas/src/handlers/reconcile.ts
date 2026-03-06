@@ -349,13 +349,35 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
       const pr = prs[0]!;
 
       const reviews = await github.listPRReviews(repo, pr.number);
-      // Find the most recent actionable review
+      // Find the most recent actionable review (formal approval/rejection)
       const actionableReviews = reviews.filter(
         (r) => r.state === 'APPROVED' || r.state === 'CHANGES_REQUESTED',
       );
       const latestReview = actionableReviews[actionableReviews.length - 1];
 
-      if (latestReview?.state === 'APPROVED') {
+      // GitHub blocks self-approval on PRs owned by the same account, so the
+      // editor may fall back to a COMMENTED review with a text-based verdict.
+      // Parse the most recent COMMENTED review body as a fallback.
+      let effectiveVerdict: 'APPROVED' | 'CHANGES_REQUESTED' | undefined;
+      if (latestReview) {
+        effectiveVerdict = latestReview.state as 'APPROVED' | 'CHANGES_REQUESTED';
+      } else {
+        const commentedReviews = reviews
+          .filter((r) => r.state === 'COMMENTED' && r.body)
+          .reverse();
+        for (const cr of commentedReviews) {
+          if (cr.body.includes('VERDICT: APPROVE')) {
+            effectiveVerdict = 'APPROVED';
+            break;
+          }
+          if (cr.body.includes('VERDICT: REQUEST_CHANGES')) {
+            effectiveVerdict = 'CHANGES_REQUESTED';
+            break;
+          }
+        }
+      }
+
+      if (effectiveVerdict === 'APPROVED') {
         await enqueue(config.SQS_QUEUE_URL_PREFIX, {
           type: 'MERGE_CHAPTER',
           projectId,
@@ -369,9 +391,14 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
           prNumber: pr.number,
         });
       } else {
+        // Use the body from either a formal review or the COMMENTED fallback
+        const latestCommented = reviews
+          .filter((r) => r.state === 'COMMENTED' && r.body && r.body.includes('VERDICT:'))
+          .pop();
+        const reviewBody = latestReview?.body ?? latestCommented?.body;
         const reviewComments =
-          latestReview?.body && latestReview.body.length > 0
-            ? latestReview.body
+          reviewBody && reviewBody.length > 0
+            ? reviewBody
             : 'Changes requested by editor review.';
         const revisionRound = node.revisionRound + 1;
 

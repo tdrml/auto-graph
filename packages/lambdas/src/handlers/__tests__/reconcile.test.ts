@@ -653,6 +653,33 @@ describe('RECONCILE — editor success (changes requested)', () => {
     const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
     expect(enqueuedItem.type).toBe('REVISE_CHAPTER');
   });
+
+  it('enqueues MERGE_CHAPTER when COMMENTED review contains VERDICT: APPROVE', async () => {
+    mockGitHubClientMethods.listPRReviews.mockResolvedValueOnce([
+      { id: 1, state: 'COMMENTED', body: '**VERDICT: APPROVE**\n\nSummary: Looks great.', submitted_at: '2024-01-01T00:00:00Z', user: { login: 'editor' } },
+    ]);
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(enqueuedItem.type).toBe('MERGE_CHAPTER');
+  });
+
+  it('enqueues REVISE_CHAPTER when COMMENTED review contains VERDICT: REQUEST_CHANGES', async () => {
+    mockGitHubClientMethods.listPRReviews.mockResolvedValueOnce([
+      { id: 1, state: 'COMMENTED', body: '**VERDICT: REQUEST_CHANGES**\n\nRequired changes:\n- Fix pacing.', submitted_at: '2024-01-01T00:00:00Z', user: { login: 'editor' } },
+    ]);
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(enqueuedItem.type).toBe('REVISE_CHAPTER');
+    if (enqueuedItem.type === 'REVISE_CHAPTER') {
+      expect(enqueuedItem.reviewComments).toContain('VERDICT: REQUEST_CHANGES');
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
