@@ -93,7 +93,7 @@ export const THREE_INDEPENDENT_CHAPTERS_TASK_GRAPH_JSON = JSON.stringify({
 export const BASE_ENV: Record<string, string> = {
   AWS_REGION: 'us-east-1',
   DYNAMODB_TABLE_PREFIX: 'inttest',
-  SQS_QUEUE_URL_PREFIX: 'https://sqs.us-east-1.amazonaws.com/123456789/inttest.fifo',
+  SQS_QUEUE_URL_PREFIX: 'https://sqs.us-east-1.amazonaws.com/123456789/inttest',
   ECS_CLUSTER_ARN: 'arn:aws:ecs:us-east-1:123456789:cluster/inttest',
   ECS_SUBNETS: 'subnet-abc123',
   ECS_SECURITY_GROUPS: 'sg-abc123',

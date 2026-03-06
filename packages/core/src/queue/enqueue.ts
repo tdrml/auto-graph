@@ -21,13 +21,28 @@ function getProjectId(workItem: WorkItem): string | undefined {
   return undefined;
 }
 
+/**
+ * Derives the full FIFO queue URL from a prefix and work item type.
+ *
+ * Example:
+ *   prefix = "https://sqs.us-east-1.amazonaws.com/123456789/auto-graph"
+ *   type   = "BOOTSTRAP_PROJECT"
+ *   result = "https://sqs.us-east-1.amazonaws.com/123456789/auto-graph-bootstrap-project.fifo"
+ */
+function deriveQueueUrl(queueUrlPrefix: string, type: string): string {
+  const typeSuffix = type.toLowerCase().replace(/_/g, '-');
+  return `${queueUrlPrefix}-${typeSuffix}.fifo`;
+}
+
 export async function enqueue(
-  queueUrl: string,
+  queueUrlPrefix: string,
   workItem: WorkItem,
   options?: EnqueueOptions,
   sqsClient?: SQSClient,
 ): Promise<void> {
   const client = sqsClient ?? new SQSClient({});
+
+  const queueUrl = deriveQueueUrl(queueUrlPrefix, workItem.type);
 
   const projectId = getProjectId(workItem);
   const messageGroupId = options?.messageGroupId ?? projectId ?? 'global';

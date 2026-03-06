@@ -103,7 +103,7 @@ export class AutoGraphFunctions extends Construct {
     // Common environment variables for all Lambda functions
     const commonEnv: Record<string, string> = {
       DYNAMODB_TABLE_PREFIX: prefix,
-      SQS_QUEUE_URL_PREFIX: queues.workQueue.queueUrl,
+      SQS_QUEUE_URL_PREFIX: queues.queueUrlPrefix,
       ECS_CLUSTER_ARN: compute.cluster.clusterArn,
       ECS_SUBNETS: Fn.join(',', vpc.privateSubnets.map((s) => s.subnetId)),
       ECS_SECURITY_GROUPS: compute.taskSecurityGroup.securityGroupId,
@@ -153,7 +153,7 @@ export class AutoGraphFunctions extends Construct {
     });
     scheduleRule.addTarget(new targets.LambdaFunction(this.reconcileEnqueuer));
 
-    // Create SQS-triggered handlers
+    // Create SQS-triggered handlers — each wired to its own dedicated queue
     const sqsFunctions: NodejsFunction[] = [];
     let reconcileFn: NodejsFunction | undefined;
     for (const config of SQS_HANDLERS) {
@@ -167,8 +167,14 @@ export class AutoGraphFunctions extends Construct {
         environment: commonEnv,
       });
 
+      // Wire to per-handler queue (1:1 mapping)
+      const handlerQueue = queues.queues.get(config.name as Parameters<typeof queues.queues.get>[0]);
+      if (!handlerQueue) {
+        throw new Error(`No queue found for handler: ${config.name}`);
+      }
+
       fn.addEventSource(
-        new SqsEventSource(queues.workQueue, {
+        new SqsEventSource(handlerQueue, {
           batchSize: 1,
           reportBatchItemFailures: true,
         }),
@@ -234,8 +240,10 @@ export class AutoGraphFunctions extends Construct {
     database.taskOutputsTable.grantReadWriteData(fn);
     database.repoLocksTable.grantReadWriteData(fn);
 
-    // SQS send messages
-    queues.workQueue.grantSendMessages(fn);
+    // SQS send messages — grant on all queues (handlers enqueue to any type)
+    for (const queue of queues.queues.values()) {
+      queue.grantSendMessages(fn);
+    }
 
     const taskDefArns = [...compute.taskDefinitions.values()].map(
       (td) => td.taskDefinitionArn,

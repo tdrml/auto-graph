@@ -10,7 +10,7 @@ import {
   enqueue,
 } from '@auto-graph/core';
 import type { ContinuityState } from '@auto-graph/core';
-import { withSQSHandler, UnhandledWorkItemError, launchECSTask } from '../shared/index.js';
+import { withSQSHandler, launchECSTask } from '../shared/index.js';
 
 const EMPTY_CONTINUITY_STATE: ContinuityState = {
   characters: [],
@@ -23,7 +23,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
   const { logger, config } = context;
 
   if (workItem.type !== 'CONTINUITY_CHECK') {
-    throw new UnhandledWorkItemError(workItem.type);
+    throw new Error(`Unexpected work item type: ${workItem.type}`);
   }
 
   const { projectId, nodeId } = workItem;

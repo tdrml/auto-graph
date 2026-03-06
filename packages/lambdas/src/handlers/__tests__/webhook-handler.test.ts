@@ -14,7 +14,7 @@ import { enqueue } from '@auto-graph/core';
 import { handler } from '../webhook-handler.js';
 
 const WEBHOOK_SECRET = 'test-secret';
-const QUEUE_URL = 'https://sqs.us-east-1.amazonaws.com/123/test.fifo';
+const QUEUE_URL_PREFIX = 'https://sqs.us-east-1.amazonaws.com/123/test';
 
 function makeSignature(body: string, secret = WEBHOOK_SECRET): string {
   return `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
@@ -59,7 +59,7 @@ style:
 
 beforeEach(() => {
   process.env['GITHUB_WEBHOOK_SECRET'] = WEBHOOK_SECRET;
-  process.env['SQS_QUEUE_URL_PREFIX'] = QUEUE_URL;
+  process.env['SQS_QUEUE_URL_PREFIX'] = QUEUE_URL_PREFIX;
   vi.mocked(enqueue).mockClear();
 });
 
@@ -138,7 +138,7 @@ describe('issues event — kickoff', () => {
     expect(result?.statusCode).toBe(202);
     expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
     const [calledQueueUrl, calledItem] = vi.mocked(enqueue).mock.calls[0]!;
-    expect(calledQueueUrl).toBe(QUEUE_URL);
+    expect(calledQueueUrl).toBe(QUEUE_URL_PREFIX);
     expect(calledItem.type).toBe('BOOTSTRAP_PROJECT');
     if (calledItem.type === 'BOOTSTRAP_PROJECT') {
       expect(calledItem.issueNumber).toBe(42);

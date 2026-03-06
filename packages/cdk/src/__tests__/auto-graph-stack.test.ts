@@ -103,29 +103,59 @@ describe('AutoGraphStack', () => {
   });
 
   describe('SQS queues', () => {
-    it('creates exactly 2 FIFO queues', () => {
-      template.resourceCountIs('AWS::SQS::Queue', 2);
+    it('creates 26 FIFO queues (13 work queues + 13 DLQs)', () => {
+      template.resourceCountIs('AWS::SQS::Queue', 26);
     });
 
-    it('creates the main work queue with correct properties', () => {
+    it('creates per-type work queues with correct properties', () => {
+      const types = [
+        'bootstrap-project',
+        'bootstrap-repo',
+        'generate-outline',
+        'plan-chapters',
+        'create-issues',
+        'trigger-chapter',
+        'trigger-next-chapter',
+        'review-chapter',
+        'revise-chapter',
+        'merge-chapter',
+        'continuity-check',
+        'final-review',
+      ];
+
+      for (const type of types) {
+        template.hasResourceProperties('AWS::SQS::Queue', {
+          QueueName: `test-${type}.fifo`,
+          FifoQueue: true,
+          VisibilityTimeout: 90,
+          ContentBasedDeduplication: false,
+        });
+      }
+    });
+
+    it('creates the reconcile queue with 120s visibility timeout', () => {
       template.hasResourceProperties('AWS::SQS::Queue', {
-        QueueName: 'test-work-queue.fifo',
+        QueueName: 'test-reconcile.fifo',
         FifoQueue: true,
-        VisibilityTimeout: 900,
+        VisibilityTimeout: 120,
         ContentBasedDeduplication: false,
       });
     });
 
-    it('creates the dead letter queue', () => {
+    it('creates per-type dead letter queues', () => {
       template.hasResourceProperties('AWS::SQS::Queue', {
-        QueueName: 'test-work-dlq.fifo',
+        QueueName: 'test-bootstrap-project-dlq.fifo',
+        FifoQueue: true,
+      });
+      template.hasResourceProperties('AWS::SQS::Queue', {
+        QueueName: 'test-reconcile-dlq.fifo',
         FifoQueue: true,
       });
     });
 
     it('configures DLQ redrive policy with maxReceiveCount 3', () => {
       template.hasResourceProperties('AWS::SQS::Queue', {
-        QueueName: 'test-work-queue.fifo',
+        QueueName: 'test-bootstrap-project.fifo',
         RedrivePolicy: {
           maxReceiveCount: 3,
         },
@@ -263,7 +293,7 @@ describe('AutoGraphStack', () => {
       });
     });
 
-    it('creates 12 SQS event source mappings', () => {
+    it('creates 12 SQS event source mappings (one per handler)', () => {
       template.resourceCountIs('AWS::Lambda::EventSourceMapping', 12);
     });
 
@@ -328,13 +358,24 @@ describe('AutoGraphStack', () => {
   });
 
   describe('CloudWatch alarms', () => {
-    it('creates exactly 4 CloudWatch alarms', () => {
-      template.resourceCountIs('AWS::CloudWatch::Alarm', 4);
+    it('creates 16 CloudWatch alarms (13 per-type DLQ + 3 operational)', () => {
+      template.resourceCountIs('AWS::CloudWatch::Alarm', 16);
     });
 
-    it('creates a DLQ alarm on ApproximateNumberOfMessagesVisible', () => {
+    it('creates a composite alarm for any DLQ messages', () => {
+      template.resourceCountIs('AWS::CloudWatch::CompositeAlarm', 1);
+    });
+
+    it('creates per-type DLQ alarms', () => {
       template.hasResourceProperties('AWS::CloudWatch::Alarm', {
-        AlarmName: 'test-dlq-messages',
+        AlarmName: 'test-dlq-bootstrap-project',
+        MetricName: 'ApproximateNumberOfMessagesVisible',
+        Namespace: 'AWS/SQS',
+        Threshold: 0,
+        ComparisonOperator: 'GreaterThanThreshold',
+      });
+      template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+        AlarmName: 'test-dlq-reconcile',
         MetricName: 'ApproximateNumberOfMessagesVisible',
         Namespace: 'AWS/SQS',
         Threshold: 0,
