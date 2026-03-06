@@ -82,8 +82,7 @@ export class AutoGraphStack extends Stack {
 
     this.monitoring = new Monitoring(this, 'Monitoring', {
       prefix,
-      workDlq: this.queues.workDlq,
-      workQueue: this.queues.workQueue,
+      queues: this.queues,
       stateMachine: this.orchestration.stateMachine,
       compute: this.compute,
       projectsTable: this.database.projectsTable,

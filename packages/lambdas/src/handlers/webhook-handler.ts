@@ -53,7 +53,7 @@ interface PullRequestPayload {
 
 async function handleIssueEvent(
   payload: IssuePayload,
-  queueUrl: string,
+  queueUrlPrefix: string,
 ): Promise<APIGatewayProxyResult> {
   if (payload.action !== 'opened') {
     return success({});
@@ -84,7 +84,7 @@ async function handleIssueEvent(
     );
   }
 
-  await enqueue(queueUrl, {
+  await enqueue(queueUrlPrefix, {
     type: 'BOOTSTRAP_PROJECT',
     projectId,
     issueNumber: issue.number,
@@ -96,7 +96,7 @@ async function handleIssueEvent(
 
 async function handlePullRequestReviewEvent(
   payload: PullRequestReviewPayload,
-  queueUrl: string,
+  queueUrlPrefix: string,
 ): Promise<APIGatewayProxyResult> {
   if (payload.action !== 'submitted') {
     return success({});
@@ -111,7 +111,7 @@ async function handlePullRequestReviewEvent(
   }
 
   if (review.state === 'approved') {
-    await enqueue(queueUrl, {
+    await enqueue(queueUrlPrefix, {
       type: 'MERGE_CHAPTER',
       projectId,
       nodeId,
@@ -126,7 +126,7 @@ async function handlePullRequestReviewEvent(
       ? (parseInt(revisionLabel.name.slice('revision:'.length), 10) || 1)
       : 1;
 
-    await enqueue(queueUrl, {
+    await enqueue(queueUrlPrefix, {
       type: 'REVISE_CHAPTER',
       projectId,
       nodeId,
@@ -142,7 +142,7 @@ async function handlePullRequestReviewEvent(
 
 async function handlePullRequestEvent(
   payload: PullRequestPayload,
-  queueUrl: string,
+  queueUrlPrefix: string,
 ): Promise<APIGatewayProxyResult> {
   const { pull_request: pr } = payload;
 
@@ -154,7 +154,7 @@ async function handlePullRequestEvent(
       return badRequest('Missing project or chapter labels on PR');
     }
 
-    await enqueue(queueUrl, {
+    await enqueue(queueUrlPrefix, {
       type: 'CONTINUITY_CHECK',
       projectId,
       nodeId,
@@ -172,13 +172,13 @@ export const handler: APIGatewayProxyHandler = async (event) => {
     event.headers['X-GitHub-Event'] ?? event.headers['x-github-event'] ?? '';
 
   const webhookSecret = process.env['GITHUB_WEBHOOK_SECRET'] ?? '';
-  const queueUrl = process.env['SQS_QUEUE_URL_PREFIX'] ?? '';
+  const queueUrlPrefix = process.env['SQS_QUEUE_URL_PREFIX'] ?? '';
 
   if (!signature || !eventType) {
     return badRequest('Missing required headers');
   }
 
-  if (!webhookSecret || !queueUrl) {
+  if (!webhookSecret || !queueUrlPrefix) {
     return serverError('Server misconfigured');
   }
 
@@ -194,15 +194,15 @@ export const handler: APIGatewayProxyHandler = async (event) => {
   }
 
   if (eventType === 'issues') {
-    return handleIssueEvent(payload as IssuePayload, queueUrl);
+    return handleIssueEvent(payload as IssuePayload, queueUrlPrefix);
   }
 
   if (eventType === 'pull_request_review') {
-    return handlePullRequestReviewEvent(payload as PullRequestReviewPayload, queueUrl);
+    return handlePullRequestReviewEvent(payload as PullRequestReviewPayload, queueUrlPrefix);
   }
 
   if (eventType === 'pull_request') {
-    return handlePullRequestEvent(payload as PullRequestPayload, queueUrl);
+    return handlePullRequestEvent(payload as PullRequestPayload, queueUrlPrefix);
   }
 
   return success({});

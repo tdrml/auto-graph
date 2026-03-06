@@ -6,13 +6,13 @@ import {
   createGitHubClient,
   enqueue,
 } from '@auto-graph/core';
-import { withSQSHandler, UnhandledWorkItemError } from '../shared/index.js';
+import { withSQSHandler } from '../shared/index.js';
 
 export const handler = withSQSHandler(async (workItem, context) => {
   const { logger, config } = context;
 
   if (workItem.type !== 'BOOTSTRAP_PROJECT') {
-    throw new UnhandledWorkItemError(workItem.type);
+    throw new Error(`Unexpected work item type: ${workItem.type}`);
   }
 
   const { projectId, issueNumber, issueBody } = workItem;

@@ -111,27 +111,62 @@ describe('parseWorkItem', () => {
 // ---------------------------------------------------------------------------
 
 describe('enqueue', () => {
-  const queueUrl = 'https://sqs.us-east-1.amazonaws.com/123456789/test.fifo';
+  const queueUrlPrefix = 'https://sqs.us-east-1.amazonaws.com/123456789/test';
   const client = new SQSClient({ region: 'us-east-1' });
 
-  it('sends SendMessageCommand with serialized work item', async () => {
+  it('sends SendMessageCommand with serialized work item to the derived queue URL', async () => {
     sqsMock.on(SendMessageCommand).resolves({ MessageId: 'msg-1' });
 
     const item: WorkItem = { type: 'GENERATE_OUTLINE', projectId: 'proj-1' };
-    await enqueue(queueUrl, item, undefined, client);
+    await enqueue(queueUrlPrefix, item, undefined, client);
 
     const calls = sqsMock.commandCalls(SendMessageCommand);
     expect(calls).toHaveLength(1);
     const input = calls[0]!.args[0].input;
-    expect(input.QueueUrl).toBe(queueUrl);
+    expect(input.QueueUrl).toBe(`${queueUrlPrefix}-generate-outline.fifo`);
     expect(JSON.parse(input.MessageBody!)).toEqual(item);
+  });
+
+  it('derives correct queue URL for each work item type', async () => {
+    sqsMock.on(SendMessageCommand).resolves({});
+
+    const cases: [WorkItem, string][] = [
+      [
+        { type: 'BOOTSTRAP_PROJECT', projectId: 'p', issueNumber: 1, issueBody: 'b' },
+        `${queueUrlPrefix}-bootstrap-project.fifo`,
+      ],
+      [
+        { type: 'BOOTSTRAP_REPO', projectId: 'p' },
+        `${queueUrlPrefix}-bootstrap-repo.fifo`,
+      ],
+      [
+        { type: 'TRIGGER_NEXT_CHAPTER', projectId: 'p' },
+        `${queueUrlPrefix}-trigger-next-chapter.fifo`,
+      ],
+      [
+        { type: 'RECONCILE', projectId: 'p', runId: 'r' },
+        `${queueUrlPrefix}-reconcile.fifo`,
+      ],
+      [
+        { type: 'RECONCILE_SWEEP' },
+        `${queueUrlPrefix}-reconcile-sweep.fifo`,
+      ],
+    ];
+
+    for (const [item, expectedUrl] of cases) {
+      sqsMock.reset();
+      sqsMock.on(SendMessageCommand).resolves({});
+      await enqueue(queueUrlPrefix, item, undefined, client);
+      const calls = sqsMock.commandCalls(SendMessageCommand);
+      expect(calls[0]!.args[0].input.QueueUrl).toBe(expectedUrl);
+    }
   });
 
   it('defaults MessageGroupId to projectId when present', async () => {
     sqsMock.on(SendMessageCommand).resolves({});
 
     const item: WorkItem = { type: 'PLAN_CHAPTERS', projectId: 'proj-42' };
-    await enqueue(queueUrl, item, undefined, client);
+    await enqueue(queueUrlPrefix, item, undefined, client);
 
     const calls = sqsMock.commandCalls(SendMessageCommand);
     expect(calls[0]!.args[0].input.MessageGroupId).toBe('proj-42');
@@ -141,7 +176,7 @@ describe('enqueue', () => {
     sqsMock.on(SendMessageCommand).resolves({});
 
     const item: WorkItem = { type: 'RECONCILE_SWEEP' };
-    await enqueue(queueUrl, item, undefined, client);
+    await enqueue(queueUrlPrefix, item, undefined, client);
 
     const calls = sqsMock.commandCalls(SendMessageCommand);
     expect(calls[0]!.args[0].input.MessageGroupId).toBe('global');
@@ -151,7 +186,7 @@ describe('enqueue', () => {
     sqsMock.on(SendMessageCommand).resolves({});
 
     const item: WorkItem = { type: 'RECONCILE', projectId: 'proj-1', runId: 'run-1' };
-    await enqueue(queueUrl, item, { messageGroupId: 'custom-group' }, client);
+    await enqueue(queueUrlPrefix, item, { messageGroupId: 'custom-group' }, client);
 
     const calls = sqsMock.commandCalls(SendMessageCommand);
     expect(calls[0]!.args[0].input.MessageGroupId).toBe('custom-group');
@@ -161,7 +196,7 @@ describe('enqueue', () => {
     sqsMock.on(SendMessageCommand).resolves({});
 
     const item: WorkItem = { type: 'BOOTSTRAP_REPO', projectId: 'proj-5' };
-    await enqueue(queueUrl, item, { deduplicationId: 'my-dedup-id' }, client);
+    await enqueue(queueUrlPrefix, item, { deduplicationId: 'my-dedup-id' }, client);
 
     const calls = sqsMock.commandCalls(SendMessageCommand);
     expect(calls[0]!.args[0].input.MessageDeduplicationId).toBe('my-dedup-id');
@@ -172,7 +207,7 @@ describe('enqueue', () => {
     const before = Date.now();
 
     const item: WorkItem = { type: 'CREATE_ISSUES', projectId: 'proj-7' };
-    await enqueue(queueUrl, item, undefined, client);
+    await enqueue(queueUrlPrefix, item, undefined, client);
 
     const after = Date.now();
     const calls = sqsMock.commandCalls(SendMessageCommand);
@@ -188,7 +223,7 @@ describe('enqueue', () => {
     sqsMock.on(SendMessageCommand).resolves({});
 
     const item: WorkItem = { type: 'RECONCILE_SWEEP' };
-    await enqueue(queueUrl, item, undefined, client);
+    await enqueue(queueUrlPrefix, item, undefined, client);
 
     const calls = sqsMock.commandCalls(SendMessageCommand);
     const dedupId = calls[0]!.args[0].input.MessageDeduplicationId!;
@@ -200,7 +235,7 @@ describe('enqueue', () => {
 
     const item: WorkItem = { type: 'FINAL_REVIEW', projectId: 'proj-10' };
     // No client passed — relies on internal creation
-    await enqueue(queueUrl, item);
+    await enqueue(queueUrlPrefix, item);
 
     const calls = sqsMock.commandCalls(SendMessageCommand);
     expect(calls).toHaveLength(1);

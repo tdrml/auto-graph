@@ -5,7 +5,7 @@ import {
   enqueue,
 } from '@auto-graph/core';
 import type { TaskNodeStatus } from '@auto-graph/core';
-import { withSQSHandler, UnhandledWorkItemError } from '../shared/index.js';
+import { withSQSHandler } from '../shared/index.js';
 
 const ACTIVE_STATUSES = new Set<TaskNodeStatus>(['WRITING', 'REVIEWING', 'REVISING']);
 
@@ -13,7 +13,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
   const { logger, config } = context;
 
   if (workItem.type !== 'TRIGGER_NEXT_CHAPTER') {
-    throw new UnhandledWorkItemError(workItem.type);
+    throw new Error(`Unexpected work item type: ${workItem.type}`);
   }
 
   const { projectId } = workItem;
