@@ -41,6 +41,10 @@ importers:
       constructs:
         specifier: ^10.0.0
         version: 10.5.1
+    devDependencies:
+      aws-cdk:
+        specifier: ^2.1109.0
+        version: 2.1109.0
 
   packages/core:
     dependencies:
@@ -1282,6 +1286,11 @@ packages:
       - table
       - yaml
       - mime-types
+
+  aws-cdk@2.1109.0:
+    resolution: {integrity: sha512-K0jvr5ne9kvDrFfdzbPee/s2rH/iXdGoMHTp/0jaj1qFMOh49RkLWTnURa0sBpJJ0uB2sMzIx7YRmAn55wAy1Q==}
+    engines: {node: '>= 18.0.0'}
+    hasBin: true
 
   aws-sdk-client-mock@4.1.0:
     resolution: {integrity: sha512-h/tOYTkXEsAcV3//6C1/7U4ifSpKyJvb6auveAepqqNJl6TdZaPFEtKjBQNf8UxQdDP850knB2i/whq4zlsxJw==}
@@ -3659,6 +3668,8 @@ snapshots:
       '@aws-cdk/asset-node-proxy-agent-v6': 2.1.1
       '@aws-cdk/cloud-assembly-schema': 52.2.0
       constructs: 10.5.1
+
+  aws-cdk@2.1109.0: {}
 
   aws-sdk-client-mock@4.1.0:
     dependencies:
