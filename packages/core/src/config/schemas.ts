@@ -48,7 +48,7 @@ export const ProjectConfigSchema = z.object({
     .number()
     .int('concurrencyLimit must be an integer')
     .positive('concurrencyLimit must be positive')
-    .default(3),
+    .default(1),
 });
 
 export const EnvironmentConfigSchema = z.object({

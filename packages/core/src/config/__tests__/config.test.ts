@@ -127,7 +127,7 @@ describe('validateProjectConfig', () => {
     expect(result.projectId).toBe('proj-001');
     expect(result.projectType).toBe(ProjectType.NOVEL);
     expect(result.maxRevisionRounds).toBe(5); // default applied
-    expect(result.concurrencyLimit).toBe(3); // default applied
+    expect(result.concurrencyLimit).toBe(1); // default applied
   });
 
   it('applies default maxRevisionRounds of 5', () => {
@@ -135,9 +135,9 @@ describe('validateProjectConfig', () => {
     expect(result.maxRevisionRounds).toBe(5);
   });
 
-  it('applies default concurrencyLimit of 3', () => {
+  it('applies default concurrencyLimit of 1', () => {
     const result = validateProjectConfig(validProjectConfig);
-    expect(result.concurrencyLimit).toBe(3);
+    expect(result.concurrencyLimit).toBe(1);
   });
 
   it('accepts explicit maxRevisionRounds', () => {
