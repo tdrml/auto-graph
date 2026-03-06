@@ -98,6 +98,13 @@ async function handleStepFunctions(
     return { status: 'RUNNING' };
   }
 
+  // Task completed — enqueue a RECONCILE so the SQS handler processes the result
+  await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+    type: 'RECONCILE',
+    projectId: event.projectId,
+    runId: event.runId,
+  });
+
   return { status: taskStatus.exitCode === 0 ? 'SUCCEEDED' : 'FAILED' };
 }
 
@@ -127,14 +134,12 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
 
   const taskStatus = await getECSTaskStatus(agentRun.taskArn, config.ECS_CLUSTER_ARN, config);
 
-  // Task is still running — re-enqueue RECONCILE with 30-second delay for polling
+  // Task is still running — the Step Functions state machine handles polling
+  // with a proper 30-second wait. The reconcile-enqueuer (every 5 min) acts
+  // as a safety net. We do NOT re-enqueue here because FIFO queues ignore
+  // per-message DelaySeconds, which would create a hot polling loop.
   if (taskStatus.status !== 'STOPPED') {
-    await enqueue(
-      config.SQS_QUEUE_URL_PREFIX,
-      { type: 'RECONCILE', projectId, runId },
-      { delaySeconds: 30 },
-    );
-    logger.info('Task still running, re-enqueued RECONCILE', {
+    logger.info('Task still running, awaiting Step Functions poll', {
       projectId,
       runId,
       status: taskStatus.status,
