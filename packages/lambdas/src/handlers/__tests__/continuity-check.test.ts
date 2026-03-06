@@ -682,6 +682,24 @@ describe('CONTINUITY_CHECK — error handling', () => {
     expect(mockAgentRunServiceMethods.create).not.toHaveBeenCalled();
   });
 
+  // Documenting the current behavior: save runs before launchECSTask, so an
+  // orphaned system-prompt record is left in DynamoDB when launch fails.
+  it('saves system-prompt to DynamoDB even when launchECSTask throws (documents orphaned-record behavior)', async () => {
+    vi.mocked(launchECSTask).mockRejectedValueOnce(new Error('ECS launch error'));
+
+    const workItem = { type: 'CONTINUITY_CHECK' as const, projectId: 'proj-123', nodeId: 'node-1' };
+    const event = makeEvent([makeRecord(workItem, 'msg-ecs-fail-save')]);
+
+    const result = await handler(event, {} as never, () => {});
+
+    expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-ecs-fail-save' }] });
+    // save was already called before launchECSTask, leaving an orphaned record
+    expect(mockTaskOutputServiceMethods.save).toHaveBeenCalledOnce();
+    const [outputItem] = mockTaskOutputServiceMethods.save.mock.calls[0]!;
+    expect(outputItem.outputType).toBe('system-prompt');
+    expect(outputItem.projectId).toBe('proj-123');
+  });
+
   it('returns batch failure when agent run creation fails', async () => {
     mockAgentRunServiceMethods.create.mockRejectedValueOnce(new Error('DynamoDB write error'));
 
