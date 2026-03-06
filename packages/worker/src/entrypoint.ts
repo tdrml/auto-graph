@@ -84,7 +84,8 @@ export function decodeSystemPrompt(base64Prompt: string): string {
 }
 
 export function runClaude(systemPrompt: string, cwd: string): number {
-  return spawn('claude', ['-p', systemPrompt, '--dangerously-skip-permissions'], {
+  const model = process.env['CLAUDE_MODEL'] ?? 'claude-opus-4-6';
+  return spawn('claude', ['-p', systemPrompt, '--dangerously-skip-permissions', '--model', model], {
     cwd,
     env: { ...process.env },
   });

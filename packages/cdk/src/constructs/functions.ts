@@ -1,4 +1,4 @@
-import { Duration, Fn } from 'aws-cdk-lib';
+import { Duration, Fn, SecretValue } from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
@@ -132,7 +132,7 @@ export class AutoGraphFunctions extends Construct {
       bundling,
       environment: {
         ...commonEnv,
-        GITHUB_WEBHOOK_SECRET: webhookSecret.secretValue.unsafeUnwrap(),
+        GITHUB_WEBHOOK_SECRET: SecretValue.secretsManager(webhookSecret.secretName).unsafeUnwrap(),
       },
     });
 
