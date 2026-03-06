@@ -61,18 +61,15 @@ export function configureGit(): void {
   exec('git config --global user.email "auto-graph-bot@noreply"');
 }
 
-export function authenticateGitHub(token: string): void {
-  // gh CLI refuses --with-token when GITHUB_TOKEN is already in the env,
-  // so temporarily clear it for the login call.
-  const saved = process.env['GITHUB_TOKEN'];
-  delete process.env['GITHUB_TOKEN'];
-  const result = spawnSync('gh', ['auth', 'login', '--with-token'], {
-    input: token,
+export function authenticateGitHub(_token: string): void {
+  // gh CLI automatically uses the GITHUB_TOKEN env var (injected by ECS
+  // Secrets Manager), so explicit login is unnecessary. Verify it works.
+  const result = spawnSync('gh', ['auth', 'status'], {
     stdio: ['pipe', 'inherit', 'inherit'],
+    env: process.env as Record<string, string>,
   });
-  if (saved !== undefined) process.env['GITHUB_TOKEN'] = saved;
   if (result.status !== 0) {
-    throw new Error(`gh auth login failed with exit code ${result.status}`);
+    throw new Error(`gh auth status check failed with exit code ${result.status}`);
   }
 }
 
