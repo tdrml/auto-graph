@@ -300,7 +300,7 @@ describe('AutoGraphStack', () => {
       // contains token references to the Lambda ARN. Extract the joined parts and
       // parse the resulting JSON to verify the state machine structure.
       const machines = template.findResources('AWS::StepFunctions::StateMachine');
-      const machine = Object.values(machines)[0];
+      const machine = Object.values(machines)[0]!;
       const defParts = machine.Properties.DefinitionString['Fn::Join'];
       expect(defParts).toBeDefined();
       const jsonStr = defParts[1]

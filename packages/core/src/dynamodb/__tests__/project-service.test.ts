@@ -3,6 +3,7 @@ import { mockClient } from 'aws-sdk-client-mock';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { ProjectService } from '../project-service.js';
+import { ProjectType } from '../../config/schemas.js';
 import type { ProjectItem } from '../types.js';
 
 const ddbMock = mockClient(DynamoDBDocumentClient);
@@ -13,7 +14,7 @@ const tableName = 'test-projects';
 
 const baseConfig = {
   projectId: 'proj-001',
-  projectType: 'NOVEL' as const,
+  projectType: ProjectType.NOVEL,
   title: 'Test Novel',
   premise: 'A test premise',
   genre: 'Fiction',

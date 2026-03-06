@@ -30,6 +30,7 @@ import {
   createGitHubClient,
   buildPlannerPrompt,
   enqueue,
+  ProjectType,
 } from '@auto-graph/core';
 import { launchECSTask } from '../../shared/index.js';
 import { handler } from '../plan-chapters.js';
@@ -58,7 +59,7 @@ const validProject = {
   updatedAt: '2024-01-01T00:00:00.000Z',
   config: {
     projectId: 'proj-123',
-    projectType: 'NOVEL' as const,
+    projectType: ProjectType.NOVEL,
     title: 'The Dark Tower',
     premise: 'A gunslinger pursues the Man in Black across a desert.',
     genre: 'Dark Fantasy',

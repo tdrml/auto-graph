@@ -24,6 +24,7 @@
     "zod": "^3.24.0"
   },
   "devDependencies": {
+    "@types/node": "^25.3.4",
     "aws-sdk-client-mock": "^4.0.0"
   }
 }

@@ -12,7 +12,7 @@ vi.mock('@auto-graph/core', async (importOriginal) => {
   };
 });
 
-import { ProjectService, createGitHubClient, enqueue } from '@auto-graph/core';
+import { ProjectService, createGitHubClient, enqueue, ProjectType } from '@auto-graph/core';
 import { handler } from '../bootstrap-repo.js';
 
 const baseEnv = {
@@ -38,7 +38,7 @@ const validProject = {
   updatedAt: '2024-01-01T00:00:00.000Z',
   config: {
     projectId: 'proj-123',
-    projectType: 'NOVEL' as const,
+    projectType: ProjectType.NOVEL,
     title: 'The Dark Tower',
     premise: 'A gunslinger pursues the Man in Black across a desert.',
     genre: 'Dark Fantasy',

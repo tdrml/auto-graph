@@ -30,7 +30,7 @@ export interface IssueResult {
   title: string;
   body: string | null;
   state: string;
-  labels: Array<{ name?: string }>;
+  labels: Array<{ name?: string | undefined }>;
   html_url: string;
   created_at: string;
   updated_at: string;
@@ -54,7 +54,7 @@ export interface PRFile {
   additions: number;
   deletions: number;
   changes: number;
-  patch?: string;
+  patch?: string | undefined;
 }
 
 export interface FileContent {

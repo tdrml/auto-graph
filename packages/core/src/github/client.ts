@@ -19,11 +19,9 @@ import type {
 
 const OctokitWithPlugins = Octokit.plugin(retry, throttling);
 
-type OctokitInstance = InstanceType<typeof OctokitWithPlugins>;
-
 export class GitHubClient {
   constructor(
-    private readonly octokit: OctokitInstance,
+    private readonly octokit: Octokit,
     private readonly logger: Logger,
   ) {}
 
@@ -372,7 +370,7 @@ export class GitHubClient {
       pull_number: prNumber,
       headers: { accept: 'application/vnd.github.diff' },
     });
-    return response.data as string;
+    return response.data as unknown as string;
   }
 
   // Content operations
@@ -453,7 +451,7 @@ export class GitHubClient {
       html_url: pr.html_url,
       head: { ref: pr.head.ref, sha: pr.head.sha },
       base: { ref: pr.base.ref, sha: pr.base.sha },
-      merged: pr.merged ?? false,
+      merged: false,
       merged_at: pr.merged_at ?? null,
     }));
   }

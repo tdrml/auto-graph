@@ -7,4 +7,12 @@ export default tseslint.config(
   {
     ignores: ['**/dist/**', '**/node_modules/**', '*.config.*'],
   },
+  {
+    rules: {
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_', destructuredArrayIgnorePattern: '^_' },
+      ],
+    },
+  },
 );

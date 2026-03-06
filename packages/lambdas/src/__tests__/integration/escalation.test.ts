@@ -118,8 +118,8 @@ describe('Escalation (maxRevisionRounds exceeded)', () => {
     expect(comment).toContain('exceeded the maximum revision rounds');
 
     // Node should be marked FAILED
-    const graph = store.taskGraphsByProjectVersion.get(PROJECT_ID)?.get(2)!;
-    const updatedNode = graph.nodes.find((n) => n.nodeId === NODE_ID)!;
+    const graph = store.taskGraphsByProjectVersion.get(PROJECT_ID)?.get(2);
+    const updatedNode = graph!.nodes.find((n) => n.nodeId === NODE_ID)!;
     expect(updatedNode.status).toBe('FAILED');
 
     // Project should be marked FAILED
@@ -202,8 +202,8 @@ describe('Escalation (maxRevisionRounds exceeded)', () => {
 
     // Node should be FAILED
     const latestVersion = store.taskGraphLatestVersion.get(PROJECT_ID)!;
-    const graph = store.taskGraphsByProjectVersion.get(PROJECT_ID)?.get(latestVersion)!;
-    const failedNode = graph.nodes.find((n) => n.nodeId === NODE_ID);
+    const graph = store.taskGraphsByProjectVersion.get(PROJECT_ID)?.get(latestVersion);
+    const failedNode = graph!.nodes.find((n) => n.nodeId === NODE_ID);
     expect(failedNode?.status).toBe('FAILED');
   });
 

@@ -1,4 +1,4 @@
-import type { ProjectItem, TaskGraphItem, TaskNode } from '@auto-graph/core';
+import type { ProjectItem, ProjectType, TaskGraphItem, TaskNode } from '@auto-graph/core';
 
 export const PROJECT_ID = 'proj-integration-test-01';
 export const REPO_NAME = 'the-test-novel';
@@ -14,7 +14,7 @@ export const CHAPTER_COUNT = 1;
 
 export const TEST_PROJECT_CONFIG = {
   projectId: PROJECT_ID,
-  projectType: 'NOVEL' as const,
+  projectType: 'NOVEL' as ProjectType,
   title: 'The Test Novel',
   premise: 'A hero embarks on a journey to save the world from ancient darkness.',
   genre: 'Fantasy',

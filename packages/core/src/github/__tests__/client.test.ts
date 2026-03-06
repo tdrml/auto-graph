@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { GitHubClient } from '../client.js';
+import { ProjectType } from '../../config/schemas.js';
 import type { RepoRef } from '../types.js';
 
 const repo: RepoRef = { owner: 'my-org', repo: 'my-book' };
@@ -45,7 +46,6 @@ function makeOctokit() {
   };
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type MockOctokit = ReturnType<typeof makeOctokit>;
 
 let mockOctokit: MockOctokit;
@@ -110,7 +110,7 @@ describe('GitHubClient.addCollaborator', () => {
 describe('GitHubClient.createScaffold', () => {
   const projectConfig = {
     projectId: 'proj-001',
-    projectType: 'NOVEL' as const,
+    projectType: ProjectType.NOVEL,
     title: 'My Great Novel',
     premise: 'A story about things',
     genre: 'Fiction',

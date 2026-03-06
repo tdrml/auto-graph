@@ -144,8 +144,8 @@ describe('Continuity state propagation', () => {
 
     await dispatch({ type: 'RECONCILE', projectId: PROJECT_ID, runId });
 
-    const graph = store.taskGraphsByProjectVersion.get(PROJECT_ID)?.get(2)!;
-    const node = graph.nodes.find((n) => n.nodeId === 'node-1')!;
+    const graph = store.taskGraphsByProjectVersion.get(PROJECT_ID)?.get(2);
+    const node = graph!.nodes.find((n) => n.nodeId === 'node-1')!;
 
     // The stored continuityState should match what the GitHub mock returned
     expect(JSON.parse(node.continuityState!)).toEqual(JSON.parse(MOCK_CONTINUITY_STATE));
@@ -199,8 +199,8 @@ describe('Continuity state propagation', () => {
     expect((pendingQueue[0] as { type: string }).type).toBe('RECONCILE');
 
     // Node 2 should be in WRITING status (the writer was launched)
-    const graph = store.taskGraphsByProjectVersion.get(PROJECT_ID)?.get(2)!;
-    const updatedNode2 = graph.nodes.find((n) => n.nodeId === 'node-2')!;
+    const graph = store.taskGraphsByProjectVersion.get(PROJECT_ID)?.get(2);
+    const updatedNode2 = graph!.nodes.find((n) => n.nodeId === 'node-2')!;
     expect(updatedNode2.status).toBe('WRITING');
   });
 

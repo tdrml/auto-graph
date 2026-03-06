@@ -17,7 +17,7 @@ import { handler as mergeChapterHandler } from '../../../handlers/merge-chapter.
 import { handler as continuityCheckHandler } from '../../../handlers/continuity-check.js';
 import { handler as reconcileEnqueuerHandler } from '../../../handlers/reconcile-enqueuer.js';
 
-type SQSHandlerFn = (event: SQSEvent, context: never, callback: () => void) => Promise<unknown>;
+type SQSHandlerFn = (event: SQSEvent, context: never, callback: () => void) => void | Promise<unknown>;
 
 // FINAL_REVIEW is a terminal work item — no handler implemented yet; consume as no-op.
 const finalReviewStub: SQSHandlerFn = async () => {};

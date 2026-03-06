@@ -9,15 +9,15 @@ export interface LaunchECSTaskParams {
   config: EnvironmentConfig;
   ecsClient?: ECSClient;
   /** If provided along with runId and projectId, starts a Step Functions execution. */
-  stateMachineArn?: string;
-  runId?: string;
-  projectId?: string;
+  stateMachineArn?: string | undefined;
+  runId?: string | undefined;
+  projectId?: string | undefined;
   sfnClient?: SFNClient;
 }
 
 export interface ECSTaskStatus {
   status: string;
-  exitCode?: number;
+  exitCode?: number | undefined;
 }
 
 export async function launchECSTask(params: LaunchECSTaskParams): Promise<string> {
