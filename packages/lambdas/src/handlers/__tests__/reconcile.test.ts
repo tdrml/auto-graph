@@ -786,3 +786,59 @@ describe('RECONCILE — error handling', () => {
     expect(result).toBeUndefined();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Step Functions direct invocation
+// ---------------------------------------------------------------------------
+
+describe('RECONCILE — Step Functions invocation', () => {
+  it('returns RUNNING when task is not stopped', async () => {
+    vi.mocked(getECSTaskStatus).mockResolvedValueOnce({ status: 'RUNNING' });
+
+    const result = await handler({
+      runId: 'run-abc',
+      taskArn: 'arn:aws:ecs:us-east-1:123:task/test/task-abc',
+      projectId: 'proj-123',
+    } as never);
+
+    expect(result).toEqual({ status: 'RUNNING' });
+  });
+
+  it('returns SUCCEEDED when task exits with code 0', async () => {
+    vi.mocked(getECSTaskStatus).mockResolvedValueOnce({ status: 'STOPPED', exitCode: 0 });
+
+    const result = await handler({
+      runId: 'run-abc',
+      taskArn: 'arn:aws:ecs:us-east-1:123:task/test/task-abc',
+      projectId: 'proj-123',
+    } as never);
+
+    expect(result).toEqual({ status: 'SUCCEEDED' });
+  });
+
+  it('returns FAILED when task exits with non-zero code', async () => {
+    vi.mocked(getECSTaskStatus).mockResolvedValueOnce({ status: 'STOPPED', exitCode: 1 });
+
+    const result = await handler({
+      runId: 'run-abc',
+      taskArn: 'arn:aws:ecs:us-east-1:123:task/test/task-abc',
+      projectId: 'proj-123',
+    } as never);
+
+    expect(result).toEqual({ status: 'FAILED' });
+  });
+
+  it('does not process SQS records or run reconcile logic', async () => {
+    vi.mocked(getECSTaskStatus).mockResolvedValueOnce({ status: 'STOPPED', exitCode: 0 });
+
+    await handler({
+      runId: 'run-abc',
+      taskArn: 'arn:aws:ecs:us-east-1:123:task/test/task-abc',
+      projectId: 'proj-123',
+    } as never);
+
+    expect(mockAgentRunServiceMethods.get).not.toHaveBeenCalled();
+    expect(mockAgentRunServiceMethods.updateStatus).not.toHaveBeenCalled();
+    expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
+  });
+});
