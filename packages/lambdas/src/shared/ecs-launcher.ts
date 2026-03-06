@@ -8,6 +8,8 @@ export interface LaunchECSTaskParams {
   environment: Record<string, string>;
   config: EnvironmentConfig;
   ecsClient?: ECSClient;
+  /** Override the container name for container overrides. Defaults to the task definition family with the `auto-graph-` prefix stripped. */
+  containerName?: string | undefined;
   /** If provided along with runId and projectId, starts a Step Functions execution. */
   stateMachineArn?: string | undefined;
   runId?: string | undefined;
@@ -29,6 +31,13 @@ export async function launchECSTask(params: LaunchECSTaskParams): Promise<string
 
   const envOverrides = Object.entries(environment).map(([name, value]) => ({ name, value }));
 
+  // Derive container name from task definition family.
+  // Task definition can be an ARN (arn:…:task-definition/<prefix>-<name>:<rev>) or a family name.
+  const familySegment = taskDefinition.includes('/')
+    ? taskDefinition.split('/').pop()!.replace(/:\d+$/, '')
+    : taskDefinition.replace(/:\d+$/, '');
+  const containerName = params.containerName ?? familySegment.replace(/^auto-graph-/, '');
+
   const result = await client.send(
     new RunTaskCommand({
       cluster: config.ECS_CLUSTER_ARN,
@@ -44,7 +53,7 @@ export async function launchECSTask(params: LaunchECSTaskParams): Promise<string
       overrides: {
         containerOverrides: [
           {
-            name: 'worker',
+            name: containerName,
             command,
             environment: envOverrides,
           },

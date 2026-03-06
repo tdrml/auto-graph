@@ -78,6 +78,41 @@ describe('launchECSTask', () => {
     expect(overrides?.environment).toContainEqual({ name: 'NODE_ID', value: 'node-5' });
   });
 
+  it('derives container name from task definition ARN', async () => {
+    const taskArn = 'arn:aws:ecs:us-east-1:123:task/derived';
+    ecsMock.on(RunTaskCommand).resolves({ tasks: [{ taskArn }], failures: [] });
+
+    await launchECSTask({
+      taskDefinition: 'arn:aws:ecs:us-east-1:123:task-definition/auto-graph-outliner:1',
+      command: ['claude'],
+      environment: {},
+      config,
+      ecsClient: client,
+    });
+
+    const calls = ecsMock.commandCalls(RunTaskCommand);
+    const overrides = calls[0]!.args[0].input.overrides?.containerOverrides?.[0];
+    expect(overrides?.name).toBe('outliner');
+  });
+
+  it('uses explicit containerName when provided', async () => {
+    const taskArn = 'arn:aws:ecs:us-east-1:123:task/explicit';
+    ecsMock.on(RunTaskCommand).resolves({ tasks: [{ taskArn }], failures: [] });
+
+    await launchECSTask({
+      taskDefinition: 'arn:aws:ecs:us-east-1:123:task-definition/auto-graph-outliner:1',
+      command: ['claude'],
+      environment: {},
+      config,
+      ecsClient: client,
+      containerName: 'my-custom-container',
+    });
+
+    const calls = ecsMock.commandCalls(RunTaskCommand);
+    const overrides = calls[0]!.args[0].input.overrides?.containerOverrides?.[0];
+    expect(overrides?.name).toBe('my-custom-container');
+  });
+
   it('throws when RunTask returns no task ARN', async () => {
     ecsMock.on(RunTaskCommand).resolves({
       tasks: [],
