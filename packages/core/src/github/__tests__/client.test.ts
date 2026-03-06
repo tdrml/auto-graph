@@ -17,6 +17,7 @@ function makeOctokit() {
   return {
     repos: {
       createInOrg: vi.fn(),
+      createForAuthenticatedUser: vi.fn(),
       addCollaborator: vi.fn(),
       getContent: vi.fn(),
       createOrUpdateFileContents: vi.fn(),
@@ -90,6 +91,41 @@ describe('GitHubClient.createRepo', () => {
     });
     expect(result.full_name).toBe('my-org/my-book');
     expect(result.html_url).toBe('https://github.com/my-org/my-book');
+  });
+
+  it('falls back to createForAuthenticatedUser when createInOrg returns 404', async () => {
+    const notFoundError = new Error('Not Found') as Error & { status: number };
+    notFoundError.status = 404;
+    mockOctokit.repos.createInOrg.mockRejectedValue(notFoundError);
+    mockOctokit.repos.createForAuthenticatedUser.mockResolvedValue({
+      data: {
+        id: 2,
+        name: 'my-book',
+        full_name: 'my-user/my-book',
+        html_url: 'https://github.com/my-user/my-book',
+        clone_url: 'https://github.com/my-user/my-book.git',
+        ssh_url: 'git@github.com:my-user/my-book.git',
+      },
+    });
+
+    const result = await client.createRepo('my-user', 'my-book', 'A novel');
+
+    expect(mockOctokit.repos.createForAuthenticatedUser).toHaveBeenCalledWith({
+      name: 'my-book',
+      description: 'A novel',
+      private: true,
+      auto_init: true,
+    });
+    expect(result.full_name).toBe('my-user/my-book');
+  });
+
+  it('rethrows non-404 errors from createInOrg', async () => {
+    const serverError = new Error('Server Error') as Error & { status: number };
+    serverError.status = 500;
+    mockOctokit.repos.createInOrg.mockRejectedValue(serverError);
+
+    await expect(client.createRepo('my-org', 'my-book', 'A novel')).rejects.toThrow('Server Error');
+    expect(mockOctokit.repos.createForAuthenticatedUser).not.toHaveBeenCalled();
   });
 });
 
