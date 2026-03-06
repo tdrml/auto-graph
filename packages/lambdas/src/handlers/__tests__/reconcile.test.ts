@@ -407,10 +407,16 @@ describe('RECONCILE — outliner success', () => {
 // ---------------------------------------------------------------------------
 
 const taskGraphJson = JSON.stringify({
-  chapters: [
-    { number: 1, title: 'The Gunslinger', dependencies: [] },
-    { number: 2, title: 'The Drawing', dependencies: [1] },
-    { number: 3, title: 'The Waste Lands', dependencies: [2] },
+  chapterCount: 3,
+  nodes: [
+    { chapterId: 'chapter-01', chapterNumber: 1, title: 'The Gunslinger', estimatedWordCount: 30000, dependencies: [], batchId: 'batch-1' },
+    { chapterId: 'chapter-02', chapterNumber: 2, title: 'The Drawing', estimatedWordCount: 30000, dependencies: ['chapter-01'], batchId: 'batch-2' },
+    { chapterId: 'chapter-03', chapterNumber: 3, title: 'The Waste Lands', estimatedWordCount: 30000, dependencies: ['chapter-02'], batchId: 'batch-3' },
+  ],
+  batches: [
+    { batchId: 'batch-1', chapterIds: ['chapter-01'], prerequisiteBatches: [] },
+    { batchId: 'batch-2', chapterIds: ['chapter-02'], prerequisiteBatches: ['batch-1'] },
+    { batchId: 'batch-3', chapterIds: ['chapter-03'], prerequisiteBatches: ['batch-2'] },
   ],
 });
 
@@ -424,13 +430,13 @@ describe('RECONCILE — planner success', () => {
     mockTaskGraphServiceMethods.getLatest.mockResolvedValue(undefined);
   });
 
-  it('fetches outline/task-graph.json from the repo', async () => {
+  it('fetches notes/task-graph.json from the repo', async () => {
     const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
     await handler(makeEvent([makeRecord(workItem)]));
 
     expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
       { owner: 'test-org', repo: 'the-dark-tower' },
-      'outline/task-graph.json',
+      'notes/task-graph.json',
       'main',
     );
   });
@@ -450,7 +456,7 @@ describe('RECONCILE — planner success', () => {
     expect(item.edges).toHaveLength(2);
   });
 
-  it('correctly maps chapter number dependencies to nodeIds', async () => {
+  it('correctly maps chapterId dependencies to nodeIds', async () => {
     const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
     await handler(makeEvent([makeRecord(workItem)]));
 

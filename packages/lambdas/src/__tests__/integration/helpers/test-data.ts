@@ -68,25 +68,35 @@ style:
 
 /** Task-graph JSON for a 1-chapter project (produced by planner ECS task). */
 export const SINGLE_CHAPTER_TASK_GRAPH_JSON = JSON.stringify({
-  chapters: [{ number: 1, title: 'The Beginning', dependencies: [] }],
+  chapterCount: 1,
+  nodes: [{ chapterId: 'chapter-01', chapterNumber: 1, title: 'The Beginning', estimatedWordCount: 5000, dependencies: [], batchId: 'batch-1' }],
+  batches: [{ batchId: 'batch-1', chapterIds: ['chapter-01'], prerequisiteBatches: [] }],
 });
 
 /** Task-graph JSON for a 3-chapter sequential project. */
 export const THREE_CHAPTER_TASK_GRAPH_JSON = JSON.stringify({
-  chapters: [
-    { number: 1, title: 'The Beginning', dependencies: [] },
-    { number: 2, title: 'The Rising Action', dependencies: [1] },
-    { number: 3, title: 'The Climax', dependencies: [2] },
+  chapterCount: 3,
+  nodes: [
+    { chapterId: 'chapter-01', chapterNumber: 1, title: 'The Beginning', estimatedWordCount: 5000, dependencies: [], batchId: 'batch-1' },
+    { chapterId: 'chapter-02', chapterNumber: 2, title: 'The Rising Action', estimatedWordCount: 5000, dependencies: ['chapter-01'], batchId: 'batch-2' },
+    { chapterId: 'chapter-03', chapterNumber: 3, title: 'The Climax', estimatedWordCount: 5000, dependencies: ['chapter-02'], batchId: 'batch-3' },
+  ],
+  batches: [
+    { batchId: 'batch-1', chapterIds: ['chapter-01'], prerequisiteBatches: [] },
+    { batchId: 'batch-2', chapterIds: ['chapter-02'], prerequisiteBatches: ['batch-1'] },
+    { batchId: 'batch-3', chapterIds: ['chapter-03'], prerequisiteBatches: ['batch-2'] },
   ],
 });
 
 /** Task-graph JSON for a 3-chapter project where all chapters are independent. */
 export const THREE_INDEPENDENT_CHAPTERS_TASK_GRAPH_JSON = JSON.stringify({
-  chapters: [
-    { number: 1, title: 'Part One', dependencies: [] },
-    { number: 2, title: 'Part Two', dependencies: [] },
-    { number: 3, title: 'Part Three', dependencies: [] },
+  chapterCount: 3,
+  nodes: [
+    { chapterId: 'chapter-01', chapterNumber: 1, title: 'Part One', estimatedWordCount: 5000, dependencies: [], batchId: 'batch-1' },
+    { chapterId: 'chapter-02', chapterNumber: 2, title: 'Part Two', estimatedWordCount: 5000, dependencies: [], batchId: 'batch-1' },
+    { chapterId: 'chapter-03', chapterNumber: 3, title: 'Part Three', estimatedWordCount: 5000, dependencies: [], batchId: 'batch-1' },
   ],
+  batches: [{ batchId: 'batch-1', chapterIds: ['chapter-01', 'chapter-02', 'chapter-03'], prerequisiteBatches: [] }],
 });
 
 /** Base environment variables required by all Lambda handlers. */

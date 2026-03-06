@@ -15,41 +15,46 @@ import type { SQSEvent, SQSBatchResponse } from 'aws-lambda';
 import { withSQSHandler, getECSTaskStatus } from '../shared/index.js';
 
 // ---------------------------------------------------------------------------
-// Parser for outline/task-graph.json produced by the planner ECS task
+// Parser for notes/task-graph.json produced by the planner ECS task
 // ---------------------------------------------------------------------------
 
-interface TaskGraphChapter {
-  number: number;
+interface TaskGraphChapterNode {
+  chapterId: string;
+  chapterNumber: number;
   title: string;
-  dependencies: number[];
+  dependencies: string[]; // chapterId references
 }
 
 interface TaskGraphJson {
-  chapters: TaskGraphChapter[];
+  nodes: TaskGraphChapterNode[];
 }
 
 function parseTaskGraphJson(content: string): { nodes: TaskNode[]; edges: TaskGraphEdge[] } {
   const raw = JSON.parse(content) as TaskGraphJson;
 
-  if (!Array.isArray(raw.chapters)) {
-    throw new Error('task-graph.json must have a "chapters" array');
+  if (!Array.isArray(raw.nodes)) {
+    throw new Error('task-graph.json must have a "nodes" array');
   }
 
-  // Assign a nodeId to each chapter
-  const chapterToNodeId = new Map<number, string>();
-  for (const chapter of raw.chapters) {
-    chapterToNodeId.set(chapter.number, ulid());
+  // Map chapterId → generated nodeId
+  const chapterIdToNodeId = new Map<string, string>();
+  // Map chapterId → chapterNumber for building edges
+  const chapterIdToNumber = new Map<string, number>();
+
+  for (const chapter of raw.nodes) {
+    chapterIdToNodeId.set(chapter.chapterId, ulid());
+    chapterIdToNumber.set(chapter.chapterId, chapter.chapterNumber);
   }
 
-  const nodes: TaskNode[] = raw.chapters.map((chapter) => ({
-    nodeId: chapterToNodeId.get(chapter.number)!,
-    chapterNumber: chapter.number,
+  const nodes: TaskNode[] = raw.nodes.map((chapter) => ({
+    nodeId: chapterIdToNodeId.get(chapter.chapterId)!,
+    chapterNumber: chapter.chapterNumber,
     title: chapter.title,
     status: 'PENDING' as const,
-    dependencies: (chapter.dependencies ?? []).map((depNum) => {
-      const depNodeId = chapterToNodeId.get(depNum);
+    dependencies: (chapter.dependencies ?? []).map((depId) => {
+      const depNodeId = chapterIdToNodeId.get(depId);
       if (depNodeId === undefined) {
-        throw new Error(`Chapter ${chapter.number} depends on unknown chapter ${depNum}`);
+        throw new Error(`Chapter ${chapter.chapterId} depends on unknown chapter ${depId}`);
       }
       return depNodeId;
     }),
@@ -57,10 +62,10 @@ function parseTaskGraphJson(content: string): { nodes: TaskNode[]; edges: TaskGr
   }));
 
   const edges: TaskGraphEdge[] = [];
-  for (const chapter of raw.chapters) {
-    const toNodeId = chapterToNodeId.get(chapter.number)!;
-    for (const depNum of chapter.dependencies ?? []) {
-      const fromNodeId = chapterToNodeId.get(depNum)!;
+  for (const chapter of raw.nodes) {
+    const toNodeId = chapterIdToNodeId.get(chapter.chapterId)!;
+    for (const depId of chapter.dependencies ?? []) {
+      const fromNodeId = chapterIdToNodeId.get(depId)!;
       edges.push({ from: fromNodeId, to: toNodeId });
     }
   }
@@ -225,10 +230,10 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
     }
 
     case 'planner': {
-      // Read outline/task-graph.json produced by the planner and create full task graph in DynamoDB
+      // Read notes/task-graph.json produced by the planner and create full task graph in DynamoDB
       const taskGraphFile = await github.getFileContent(
         repo,
-        'outline/task-graph.json',
+        'notes/task-graph.json',
         'main',
       );
       const taskGraphContent = Buffer.from(taskGraphFile.content, 'base64').toString('utf-8');

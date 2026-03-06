@@ -82,7 +82,7 @@ beforeEach(() => {
   resetMockGitHub();
 
   // Seed GitHub file contents used by reconcile/handlers
-  fileContents.set('outline/task-graph.json', SINGLE_CHAPTER_TASK_GRAPH_JSON);
+  fileContents.set('notes/task-graph.json', SINGLE_CHAPTER_TASK_GRAPH_JSON);
   fileContents.set('manuscript/chapter-01.md', MOCK_CHAPTER_CONTENT);
   fileContents.set('continuity/state.json', MOCK_CONTINUITY_STATE);
 });

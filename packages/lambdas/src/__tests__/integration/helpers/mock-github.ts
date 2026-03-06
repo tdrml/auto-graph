@@ -60,9 +60,11 @@ export const fileContents: Map<string, string> = new Map([
   ['outline/character-bible.md', '# Characters\n\nRoland: The gunslinger hero.'],
   ['outline/world-bible.md', '# World\n\nThe Mid-World, a decayed parallel universe.'],
   [
-    'outline/task-graph.json',
+    'notes/task-graph.json',
     JSON.stringify({
-      chapters: [{ number: 1, title: 'The Beginning', dependencies: [] }],
+      chapterCount: 1,
+      nodes: [{ chapterId: 'chapter-01', chapterNumber: 1, title: 'The Beginning', estimatedWordCount: 5000, dependencies: [], batchId: 'batch-1' }],
+      batches: [{ batchId: 'batch-1', chapterIds: ['chapter-01'], prerequisiteBatches: [] }],
     }),
   ],
   ['continuity/state.json', JSON.stringify({ characters: [], timeline: [], plotThreads: [], worldState: {} })],
