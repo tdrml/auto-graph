@@ -41,7 +41,6 @@ const validEnv = {
   GITHUB_TOKEN: 'ghp_testtoken',
   GITHUB_ORG: 'my-org',
   ORCHESTRATION_REPO: 'orchestration',
-  ANTHROPIC_API_KEY: 'sk-ant-testkey',
   LOG_LEVEL: 'info' as const,
 };
 
@@ -259,12 +258,12 @@ describe('EnvironmentConfigSchema', () => {
   });
 
   it('fails when a required field is missing', () => {
-    const { ANTHROPIC_API_KEY: _removed, ...withoutKey } = validEnv;
+    const { GITHUB_TOKEN: _removed, ...withoutKey } = validEnv;
     const result = EnvironmentConfigSchema.safeParse(withoutKey);
     expect(result.success).toBe(false);
     if (!result.success) {
       const paths = result.error.issues.map((i) => i.path[0]);
-      expect(paths).toContain('ANTHROPIC_API_KEY');
+      expect(paths).toContain('GITHUB_TOKEN');
     }
   });
 
@@ -304,10 +303,9 @@ describe('loadEnvironmentConfig', () => {
   });
 
   it('throws an error with a descriptive message when required vars are missing', () => {
-    delete process.env['ANTHROPIC_API_KEY'];
     delete process.env['GITHUB_TOKEN'];
     // Make sure all other required vars are present
-    const { ANTHROPIC_API_KEY: _a, GITHUB_TOKEN: _g, ...rest } = validEnv;
+    const { GITHUB_TOKEN: _g, ...rest } = validEnv;
     Object.assign(process.env, rest);
 
     expect(() => loadEnvironmentConfig()).toThrowError(
@@ -327,7 +325,6 @@ describe('loadEnvironmentConfig', () => {
       'GITHUB_TOKEN',
       'GITHUB_ORG',
       'ORCHESTRATION_REPO',
-      'ANTHROPIC_API_KEY',
     ];
     for (const key of required) {
       delete process.env[key];

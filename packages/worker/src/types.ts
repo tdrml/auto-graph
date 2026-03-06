@@ -2,7 +2,6 @@ export interface WorkerEnv {
   SYSTEM_PROMPT: string;
   REPO_NAME: string;
   GITHUB_TOKEN: string;
-  ANTHROPIC_API_KEY: string;
   GITHUB_ORG: string;
   WORKER_TYPE: string;
   PROJECT_ID: string;

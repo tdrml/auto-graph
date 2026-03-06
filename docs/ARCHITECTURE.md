@@ -274,9 +274,10 @@ interface ClassifiedError {
 
 ### 4.2 Claude Code CLI Authentication
 
-- Claude API key is stored in **AWS Secrets Manager**.
-- ECS task definitions inject the key as an environment variable from the secret at container start.
-- The key has no network egress beyond Anthropic's API endpoint (enforced by VPC security groups).
+- A Claude **OAuth token** is stored in **AWS Secrets Manager** (`{prefix}/claude-oauth-token`).
+- ECS task definitions inject the token as `CLAUDE_CODE_OAUTH_TOKEN` from the secret at container start.
+- Claude Code CLI reads `CLAUDE_CODE_OAUTH_TOKEN` from the environment automatically.
+- The token has no network egress beyond Anthropic's API endpoint (enforced by VPC security groups).
 
 ### 4.3 AWS IAM
 

@@ -21,7 +21,6 @@ const baseEnv: WorkerEnv = {
   SYSTEM_PROMPT: Buffer.from('test prompt').toString('base64'),
   REPO_NAME: 'my-novel',
   GITHUB_TOKEN: 'ghp_test',
-  ANTHROPIC_API_KEY: 'sk-ant-test',
   GITHUB_ORG: 'test-org',
   WORKER_TYPE: 'writer',
   PROJECT_ID: 'proj-001',

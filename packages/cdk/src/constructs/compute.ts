@@ -10,7 +10,7 @@ export interface ComputeProps {
   vpc: ec2.Vpc;
   workersRepository: ecr.Repository;
   githubTokenSecret: secretsmanager.ISecret;
-  anthropicApiKeySecret: secretsmanager.ISecret;
+  claudeOAuthTokenSecret: secretsmanager.ISecret;
   githubOrg: string;
   taskOutputsTable: dynamodb.ITableV2;
 }
@@ -46,7 +46,7 @@ export class ComputeCluster extends Construct {
   constructor(scope: Construct, id: string, props: ComputeProps) {
     super(scope, id);
 
-    const { prefix, vpc, workersRepository, githubTokenSecret, anthropicApiKeySecret, githubOrg, taskOutputsTable } = props;
+    const { prefix, vpc, workersRepository, githubTokenSecret, claudeOAuthTokenSecret, githubOrg, taskOutputsTable } = props;
 
     this.cluster = new ecs.Cluster(this, 'Cluster', {
       clusterName: `${prefix}-cluster`,
@@ -75,7 +75,7 @@ export class ComputeCluster extends Construct {
 
       // Grant read access to secrets for the task role (runtime access by container code)
       githubTokenSecret.grantRead(taskDef.taskRole);
-      anthropicApiKeySecret.grantRead(taskDef.taskRole);
+      claudeOAuthTokenSecret.grantRead(taskDef.taskRole);
 
       // Grant read access to task outputs table (worker fetches system prompt from DynamoDB)
       taskOutputsTable.grantReadData(taskDef.taskRole);
@@ -90,7 +90,7 @@ export class ComputeCluster extends Construct {
         },
         secrets: {
           GITHUB_TOKEN: ecs.Secret.fromSecretsManager(githubTokenSecret),
-          ANTHROPIC_API_KEY: ecs.Secret.fromSecretsManager(anthropicApiKeySecret),
+          CLAUDE_CODE_OAUTH_TOKEN: ecs.Secret.fromSecretsManager(claudeOAuthTokenSecret),
         },
         logging: ecs.LogDrivers.awsLogs({
           streamPrefix: config.name,

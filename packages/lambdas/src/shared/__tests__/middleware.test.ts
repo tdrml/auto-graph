@@ -14,7 +14,6 @@ const baseEnv = {
   GITHUB_TOKEN: 'ghp_test',
   GITHUB_ORG: 'test-org',
   ORCHESTRATION_REPO: 'test-repo',
-  ANTHROPIC_API_KEY: 'sk-test',
   LOG_LEVEL: 'info' as const,
 };
 

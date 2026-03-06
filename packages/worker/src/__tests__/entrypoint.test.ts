@@ -69,7 +69,6 @@ const baseEnv: Record<string, string> = {
   SYSTEM_PROMPT: Buffer.from('hello world').toString('base64'),
   REPO_NAME: 'my-novel',
   GITHUB_TOKEN: 'ghp_test123',
-  ANTHROPIC_API_KEY: 'sk-ant-test',
   GITHUB_ORG: 'test-org',
   WORKER_TYPE: 'writer',
   PROJECT_ID: 'proj-001',
@@ -103,7 +102,6 @@ describe('parseEnv', () => {
     expect(env.SYSTEM_PROMPT).toBe(baseEnv['SYSTEM_PROMPT']);
     expect(env.REPO_NAME).toBe('my-novel');
     expect(env.GITHUB_TOKEN).toBe('ghp_test123');
-    expect(env.ANTHROPIC_API_KEY).toBe('sk-ant-test');
     expect(env.GITHUB_ORG).toBe('test-org');
     expect(env.WORKER_TYPE).toBe('writer');
     expect(env.PROJECT_ID).toBe('proj-001');
@@ -147,11 +145,6 @@ describe('parseEnv', () => {
   it('throws when GITHUB_TOKEN is missing', () => {
     delete process.env['GITHUB_TOKEN'];
     expect(() => parseEnv()).toThrow('Missing required environment variable: GITHUB_TOKEN');
-  });
-
-  it('throws when ANTHROPIC_API_KEY is missing', () => {
-    delete process.env['ANTHROPIC_API_KEY'];
-    expect(() => parseEnv()).toThrow('Missing required environment variable: ANTHROPIC_API_KEY');
   });
 
   it('throws when GITHUB_ORG is missing', () => {
@@ -319,7 +312,6 @@ describe('resolveSystemPrompt', () => {
     SYSTEM_PROMPT: '',
     REPO_NAME: 'my-novel',
     GITHUB_TOKEN: 'ghp_test123',
-    ANTHROPIC_API_KEY: 'sk-ant-test',
     GITHUB_ORG: 'test-org',
     WORKER_TYPE: 'writer',
     PROJECT_ID: 'proj-001',

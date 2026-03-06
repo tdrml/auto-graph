@@ -61,7 +61,6 @@ export const EnvironmentConfigSchema = z.object({
   GITHUB_TOKEN: z.string().min(1, 'GITHUB_TOKEN is required'),
   GITHUB_ORG: z.string().min(1, 'GITHUB_ORG is required'),
   ORCHESTRATION_REPO: z.string().min(1, 'ORCHESTRATION_REPO is required'),
-  ANTHROPIC_API_KEY: z.string().min(1, 'ANTHROPIC_API_KEY is required'),
   LOG_LEVEL: z
     .enum(['debug', 'info', 'warn', 'error'], {
       errorMap: () => ({

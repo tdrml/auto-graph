@@ -26,7 +26,6 @@ export interface FunctionsProps {
   queues: QueueConstruct;
   compute: ComputeCluster;
   githubTokenSecret: secretsmanager.ISecret;
-  anthropicApiKeySecret: secretsmanager.ISecret;
   webhookSecret: secretsmanager.ISecret;
   githubOrg: string;
   orchestrationRepo: string;
@@ -86,7 +85,6 @@ export class AutoGraphFunctions extends Construct {
       queues,
       compute,
       githubTokenSecret,
-      anthropicApiKeySecret,
       webhookSecret,
       githubOrg,
       orchestrationRepo,
@@ -108,7 +106,6 @@ export class AutoGraphFunctions extends Construct {
       ECS_SUBNETS: Fn.join(',', vpc.privateSubnets.map((s) => s.subnetId)),
       ECS_SECURITY_GROUPS: compute.taskSecurityGroup.securityGroupId,
       GITHUB_TOKEN: SecretValue.secretsManager(githubTokenSecret.secretName).unsafeUnwrap(),
-      ANTHROPIC_API_KEY: SecretValue.secretsManager(anthropicApiKeySecret.secretName).unsafeUnwrap(),
       GITHUB_ORG: githubOrg,
       ORCHESTRATION_REPO: orchestrationRepo,
       LOG_LEVEL: logLevel,
@@ -206,7 +203,6 @@ export class AutoGraphFunctions extends Construct {
     for (const fn of allFunctions) {
       this.grantPermissions(fn, database, queues, compute);
       githubTokenSecret.grantRead(fn);
-      anthropicApiKeySecret.grantRead(fn);
     }
   }
 

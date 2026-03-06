@@ -49,7 +49,6 @@ const baseEnv = {
   GITHUB_TOKEN: 'ghp_test',
   GITHUB_ORG: 'test-org',
   ORCHESTRATION_REPO: 'orchestration-repo',
-  ANTHROPIC_API_KEY: 'sk-ant-test',
   WRITER_TASK_DEF_ARN: 'arn:aws:ecs:us-east-1:123:task-definition/writer:1',
   LOG_LEVEL: 'info',
 };

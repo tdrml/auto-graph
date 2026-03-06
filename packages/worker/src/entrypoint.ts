@@ -7,7 +7,6 @@ import { exec, spawn } from './exec.js';
 const REQUIRED_ENV_VARS = [
   'REPO_NAME',
   'GITHUB_TOKEN',
-  'ANTHROPIC_API_KEY',
   'GITHUB_ORG',
   'WORKER_TYPE',
   'PROJECT_ID',
@@ -29,7 +28,6 @@ export function parseEnv(): WorkerEnv {
     SYSTEM_PROMPT: process.env['SYSTEM_PROMPT'] ?? '',
     REPO_NAME: process.env['REPO_NAME']!,
     GITHUB_TOKEN: process.env['GITHUB_TOKEN']!,
-    ANTHROPIC_API_KEY: process.env['ANTHROPIC_API_KEY']!,
     GITHUB_ORG: process.env['GITHUB_ORG']!,
     WORKER_TYPE: process.env['WORKER_TYPE']!,
     PROJECT_ID: process.env['PROJECT_ID']!,

@@ -50,7 +50,7 @@ export class AutoGraphStack extends Stack {
       vpc: this.network.vpc,
       workersRepository: this.registry.workersRepository,
       githubTokenSecret: this.secrets.githubToken,
-      anthropicApiKeySecret: this.secrets.anthropicApiKey,
+      claudeOAuthTokenSecret: this.secrets.claudeOAuthToken,
       githubOrg,
       taskOutputsTable: this.database.taskOutputsTable,
     });
@@ -62,7 +62,6 @@ export class AutoGraphStack extends Stack {
       queues: this.queues,
       compute: this.compute,
       githubTokenSecret: this.secrets.githubToken,
-      anthropicApiKeySecret: this.secrets.anthropicApiKey,
       webhookSecret: this.secrets.webhookSecret,
       githubOrg,
       orchestrationRepo,

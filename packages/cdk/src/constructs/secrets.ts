@@ -7,7 +7,7 @@ export interface SecretsProps {
 
 export class Secrets extends Construct {
   public readonly githubToken: secretsmanager.ISecret;
-  public readonly anthropicApiKey: secretsmanager.ISecret;
+  public readonly claudeOAuthToken: secretsmanager.ISecret;
   public readonly webhookSecret: secretsmanager.ISecret;
 
   constructor(scope: Construct, id: string, props: SecretsProps) {
@@ -19,10 +19,10 @@ export class Secrets extends Construct {
       `${props.prefix}/github-token`,
     );
 
-    this.anthropicApiKey = secretsmanager.Secret.fromSecretNameV2(
+    this.claudeOAuthToken = secretsmanager.Secret.fromSecretNameV2(
       this,
-      'AnthropicApiKey',
-      `${props.prefix}/anthropic-api-key`,
+      'ClaudeOAuthToken',
+      `${props.prefix}/claude-oauth-token`,
     );
 
     this.webhookSecret = secretsmanager.Secret.fromSecretNameV2(

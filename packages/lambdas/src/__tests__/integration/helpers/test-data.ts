@@ -110,7 +110,6 @@ export const BASE_ENV: Record<string, string> = {
   GITHUB_TOKEN: 'ghp_test_token_integration',
   GITHUB_ORG: 'test-org',
   ORCHESTRATION_REPO: 'auto-graph-orchestration',
-  ANTHROPIC_API_KEY: 'sk-ant-test-integration',
   LOG_LEVEL: 'error',
   OUTLINER_TASK_DEF_ARN: 'arn:aws:ecs:us-east-1:123456789:task-definition/outliner:1',
   PLANNER_TASK_DEF_ARN: 'arn:aws:ecs:us-east-1:123456789:task-definition/planner:1',
