@@ -52,7 +52,10 @@ COPY --from=builder /app/packages/worker/dist ./dist
 
 # Copy node_modules needed at runtime
 COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/packages/core/dist ./packages/core/dist
+
+# Ensure @auto-graph/core is resolvable (pnpm symlinks may not survive COPY)
+COPY --from=builder /app/packages/core/package.json ./node_modules/@auto-graph/core/package.json
+COPY --from=builder /app/packages/core/dist ./node_modules/@auto-graph/core/dist
 
 # Run as non-root user
 RUN useradd -m -u 1001 worker && chown -R worker:worker /app
