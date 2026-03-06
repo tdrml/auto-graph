@@ -103,8 +103,8 @@ describe('AutoGraphStack', () => {
   });
 
   describe('SQS queues', () => {
-    it('creates 28 FIFO queues (14 work queues + 14 DLQs)', () => {
-      template.resourceCountIs('AWS::SQS::Queue', 28);
+    it('creates 26 FIFO queues (13 work queues + 13 DLQs)', () => {
+      template.resourceCountIs('AWS::SQS::Queue', 26);
     });
 
     it('creates per-type work queues with correct properties', () => {
@@ -121,7 +121,6 @@ describe('AutoGraphStack', () => {
         'merge-chapter',
         'continuity-check',
         'final-review',
-        'reconcile-sweep',
       ];
 
       for (const type of types) {
@@ -272,8 +271,8 @@ describe('AutoGraphStack', () => {
   });
 
   describe('Lambda functions', () => {
-    it('creates 15 Lambda functions', () => {
-      template.resourceCountIs('AWS::Lambda::Function', 15);
+    it('creates 14 Lambda functions', () => {
+      template.resourceCountIs('AWS::Lambda::Function', 14);
     });
 
     it('webhook-handler has correct runtime and memory', () => {
@@ -294,8 +293,8 @@ describe('AutoGraphStack', () => {
       });
     });
 
-    it('creates 13 SQS event source mappings (one per handler)', () => {
-      template.resourceCountIs('AWS::Lambda::EventSourceMapping', 13);
+    it('creates 12 SQS event source mappings (one per handler)', () => {
+      template.resourceCountIs('AWS::Lambda::EventSourceMapping', 12);
     });
 
     it('SQS event sources use batch size 1', () => {
@@ -359,8 +358,8 @@ describe('AutoGraphStack', () => {
   });
 
   describe('CloudWatch alarms', () => {
-    it('creates 17 CloudWatch alarms (14 per-type DLQ + 3 operational)', () => {
-      template.resourceCountIs('AWS::CloudWatch::Alarm', 17);
+    it('creates 16 CloudWatch alarms (13 per-type DLQ + 3 operational)', () => {
+      template.resourceCountIs('AWS::CloudWatch::Alarm', 16);
     });
 
     it('creates a composite alarm for any DLQ messages', () => {

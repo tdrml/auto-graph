@@ -16,7 +16,6 @@ export const MESSAGE_TYPES = [
   'merge-chapter',
   'continuity-check',
   'final-review',
-  'reconcile-sweep',
 ] as const;
 
 export type MessageType = (typeof MESSAGE_TYPES)[number];

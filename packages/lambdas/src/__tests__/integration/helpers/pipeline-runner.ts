@@ -16,9 +16,11 @@ import { handler as reviseChapterHandler } from '../../../handlers/revise-chapte
 import { handler as mergeChapterHandler } from '../../../handlers/merge-chapter.js';
 import { handler as continuityCheckHandler } from '../../../handlers/continuity-check.js';
 import { handler as reconcileEnqueuerHandler } from '../../../handlers/reconcile-enqueuer.js';
-import { handler as finalReviewHandler } from '../../../handlers/final-review.js';
 
 type SQSHandlerFn = (event: SQSEvent, context: never, callback: () => void) => void | Promise<unknown>;
+
+// FINAL_REVIEW is a terminal work item — no handler implemented yet; consume as no-op.
+const finalReviewStub: SQSHandlerFn = async () => {};
 
 const HANDLER_MAP: Record<string, SQSHandlerFn> = {
   BOOTSTRAP_PROJECT: bootstrapProjectHandler,
@@ -33,7 +35,7 @@ const HANDLER_MAP: Record<string, SQSHandlerFn> = {
   REVISE_CHAPTER: reviseChapterHandler,
   MERGE_CHAPTER: mergeChapterHandler,
   CONTINUITY_CHECK: continuityCheckHandler,
-  FINAL_REVIEW: finalReviewHandler,
+  FINAL_REVIEW: finalReviewStub,
 };
 
 let _msgCounter = 0;
