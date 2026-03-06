@@ -51,6 +51,7 @@ export class AutoGraphStack extends Stack {
       workersRepository: this.registry.workersRepository,
       githubTokenSecret: this.secrets.githubToken,
       anthropicApiKeySecret: this.secrets.anthropicApiKey,
+      githubOrg,
     });
 
     this.functions = new AutoGraphFunctions(this, 'Functions', {
