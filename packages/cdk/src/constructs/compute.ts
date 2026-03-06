@@ -10,6 +10,7 @@ export interface ComputeProps {
   workersRepository: ecr.Repository;
   githubTokenSecret: secretsmanager.ISecret;
   anthropicApiKeySecret: secretsmanager.ISecret;
+  githubOrg: string;
 }
 
 interface TaskConfig {
@@ -43,7 +44,7 @@ export class ComputeCluster extends Construct {
   constructor(scope: Construct, id: string, props: ComputeProps) {
     super(scope, id);
 
-    const { prefix, vpc, workersRepository, githubTokenSecret, anthropicApiKeySecret } = props;
+    const { prefix, vpc, workersRepository, githubTokenSecret, anthropicApiKeySecret, githubOrg } = props;
 
     this.cluster = new ecs.Cluster(this, 'Cluster', {
       clusterName: `${prefix}-cluster`,
@@ -80,6 +81,7 @@ export class ComputeCluster extends Construct {
         environment: {
           WORKER_TYPE: config.name,
           TASK_TIMEOUT_MINUTES: String(config.timeoutMinutes),
+          GITHUB_ORG: githubOrg,
         },
         secrets: {
           GITHUB_TOKEN: ecs.Secret.fromSecretsManager(githubTokenSecret),
