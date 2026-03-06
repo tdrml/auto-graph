@@ -30,6 +30,17 @@ export async function finalize(repoDir: string, env: WorkerEnv): Promise<void> {
   const prTitle = `Chapter ${chapterNumber}`;
   const prLabels = `project:${projectId},chapter:${chapterNumber}`;
 
+  // Check if a PR already exists (Claude Code may have created one during the run)
+  const checkCode = spawn(
+    'gh',
+    ['pr', 'view', branchName, '--json', 'number'],
+    { cwd: repoDir },
+  );
+  if (checkCode === 0) {
+    // PR already exists — nothing to do
+    return;
+  }
+
   const exitCode = spawn(
     'gh',
     ['pr', 'create', '--title', prTitle, '--body', 'Automated chapter draft', '--label', prLabels, '--head', branchName, '--base', 'main'],

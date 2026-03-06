@@ -104,13 +104,30 @@ describe('writer worker', () => {
     );
   });
 
-  it('finalize creates a PR with correct labels', async () => {
+  it('finalize creates a PR with correct labels when none exists', async () => {
+    // gh pr view returns 1 (no existing PR), then gh pr create returns 0
+    vi.mocked(spawn).mockReturnValueOnce(1).mockReturnValueOnce(0);
     const env = { ...baseEnv, BRANCH_NAME: 'chapter-05', CHAPTER_NUMBER: '05' };
     await writerFinalize('/tmp/repo', env);
 
     expect(vi.mocked(spawn)).toHaveBeenCalledWith(
       'gh',
       expect.arrayContaining(['pr', 'create', '--title', 'Chapter 05', '--label', 'project:proj-001,chapter:05', '--head', 'chapter-05', '--base', 'main']),
+      expect.objectContaining({ cwd: '/tmp/repo' }),
+    );
+  });
+
+  it('finalize skips PR creation when PR already exists', async () => {
+    // gh pr view returns 0 (PR exists)
+    vi.mocked(spawn).mockReturnValueOnce(0);
+    const env = { ...baseEnv, BRANCH_NAME: 'chapter-05', CHAPTER_NUMBER: '05' };
+    await writerFinalize('/tmp/repo', env);
+
+    // Should only call gh pr view, not gh pr create
+    expect(vi.mocked(spawn)).toHaveBeenCalledOnce();
+    expect(vi.mocked(spawn)).toHaveBeenCalledWith(
+      'gh',
+      ['pr', 'view', 'chapter-05', '--json', 'number'],
       expect.objectContaining({ cwd: '/tmp/repo' }),
     );
   });
@@ -122,7 +139,8 @@ describe('writer worker', () => {
   });
 
   it('finalize throws when gh pr create fails', async () => {
-    vi.mocked(spawn).mockReturnValueOnce(1);
+    // gh pr view returns 1 (no existing PR), then gh pr create returns 1
+    vi.mocked(spawn).mockReturnValueOnce(1).mockReturnValueOnce(1);
     const env = { ...baseEnv, BRANCH_NAME: 'chapter-05', CHAPTER_NUMBER: '05' };
     await expect(writerFinalize('/tmp/repo', env)).rejects.toThrow(
       'gh pr create failed with exit code 1',
@@ -130,6 +148,8 @@ describe('writer worker', () => {
   });
 
   it('finalize derives chapter number from branch name when CHAPTER_NUMBER missing', async () => {
+    // gh pr view returns 1 (no existing PR), then gh pr create returns 0
+    vi.mocked(spawn).mockReturnValueOnce(1).mockReturnValueOnce(0);
     const env = { ...baseEnv, BRANCH_NAME: 'chapter-03' };
     await writerFinalize('/tmp/repo', env);
 
