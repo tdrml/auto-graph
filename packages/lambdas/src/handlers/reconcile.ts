@@ -1,6 +1,7 @@
 import { ulid } from 'ulid';
 import {
   createDynamoClient,
+  loadEnvironmentConfig,
   ProjectService,
   TaskGraphService,
   AgentRunService,
@@ -10,6 +11,7 @@ import {
   validateWordCount,
 } from '@auto-graph/core';
 import type { TaskNode, TaskGraphEdge } from '@auto-graph/core';
+import type { SQSEvent, SQSBatchResponse } from 'aws-lambda';
 import { withSQSHandler, getECSTaskStatus } from '../shared/index.js';
 
 // ---------------------------------------------------------------------------
@@ -67,10 +69,38 @@ function parseTaskGraphJson(content: string): { nodes: TaskNode[]; edges: TaskGr
 }
 
 // ---------------------------------------------------------------------------
-// Handler
+// Step Functions direct invocation — lightweight status check only.
+// The full reconcile logic is handled by the SQS path below.
 // ---------------------------------------------------------------------------
 
-export const handler = withSQSHandler(async (workItem, context) => {
+interface StepFunctionsInput {
+  runId: string;
+  taskArn: string;
+  projectId: string;
+}
+
+async function handleStepFunctions(
+  event: StepFunctionsInput,
+): Promise<{ status: string }> {
+  const config = loadEnvironmentConfig();
+  const taskStatus = await getECSTaskStatus(
+    event.taskArn,
+    config.ECS_CLUSTER_ARN,
+    config,
+  );
+
+  if (taskStatus.status !== 'STOPPED') {
+    return { status: 'RUNNING' };
+  }
+
+  return { status: taskStatus.exitCode === 0 ? 'SUCCEEDED' : 'FAILED' };
+}
+
+// ---------------------------------------------------------------------------
+// SQS handler — full reconcile logic
+// ---------------------------------------------------------------------------
+
+const sqsHandler = withSQSHandler(async (workItem, context) => {
   const { logger, config } = context;
 
   if (workItem.type !== 'RECONCILE') {
@@ -420,3 +450,16 @@ export const handler = withSQSHandler(async (workItem, context) => {
     workerType: agentRun.workerType,
   });
 });
+
+// ---------------------------------------------------------------------------
+// Dual handler: detect SQS vs Step Functions invocation
+// ---------------------------------------------------------------------------
+
+export const handler = async (
+  event: SQSEvent | StepFunctionsInput,
+): Promise<SQSBatchResponse | { status: string } | void> => {
+  if ('Records' in event && Array.isArray(event.Records)) {
+    return sqsHandler(event, {} as never, () => {});
+  }
+  return handleStepFunctions(event as StepFunctionsInput);
+};
