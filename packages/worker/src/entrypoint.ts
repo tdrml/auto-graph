@@ -53,7 +53,7 @@ export async function resolveSystemPrompt(env: WorkerEnv): Promise<string> {
     throw new Error('RUN_ID, AWS_REGION, and DYNAMODB_TABLE_PREFIX are required to fetch prompt from DynamoDB');
   }
 
-  const { createDynamoClient, TaskOutputService } = await import('@auto-graph/core');
+  const { createDynamoClient, TaskOutputService } = await import(/* @vite-ignore */ '@auto-graph/core');
   const client = createDynamoClient(env.AWS_REGION);
   const service = new TaskOutputService(client, env.DYNAMODB_TABLE_PREFIX);
   const outputs = await service.getByRun(env.RUN_ID);
