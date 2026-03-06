@@ -273,11 +273,9 @@ describe('CONTINUITY_CHECK — happy path', () => {
     expect(params.environment['PROJECT_ID']).toBe('proj-123');
     expect(params.environment['REPO_NAME']).toBe('the-dark-tower');
     expect(params.environment['CHAPTER_NUMBER']).toBe('1');
-    expect(params.environment['GITHUB_TOKEN']).toBe(baseEnv.GITHUB_TOKEN);
-    expect(params.environment['ANTHROPIC_API_KEY']).toBe(baseEnv.ANTHROPIC_API_KEY);
-    expect(params.environment['SYSTEM_PROMPT']).toBe(
-      Buffer.from('mock continuity checker system prompt').toString('base64'),
-    );
+    expect(typeof params.environment['RUN_ID']).toBe('string');
+    expect(params.environment['AWS_REGION']).toBe('us-east-1');
+    expect(params.environment['DYNAMODB_TABLE_PREFIX']).toBe('test');
   });
 
   it('creates an agent run record with workerType continuity-checker and nodeId', async () => {
@@ -693,7 +691,6 @@ describe('CONTINUITY_CHECK — error handling', () => {
     const result = await handler(event, {} as never, () => {});
 
     expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-run-fail' }] });
-    expect(mockTaskOutputServiceMethods.save).not.toHaveBeenCalled();
     expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
   });
 

@@ -7,6 +7,8 @@ export interface WorkerEnv {
   WORKER_TYPE: string;
   PROJECT_ID: string;
   RUN_ID?: string | undefined;
+  AWS_REGION?: string | undefined;
+  DYNAMODB_TABLE_PREFIX?: string | undefined;
   CHAPTER_NUMBER?: string | undefined;
   BRANCH_NAME?: string | undefined;
   PR_NUMBER?: string | undefined;

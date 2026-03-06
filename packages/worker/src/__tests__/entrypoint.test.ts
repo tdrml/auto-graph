@@ -108,9 +108,18 @@ describe('parseEnv', () => {
     expect(env.DRY_RUN).toBe('true');
   });
 
-  it('throws when SYSTEM_PROMPT is missing', () => {
+  it('throws when both SYSTEM_PROMPT and RUN_ID are missing', () => {
     delete process.env['SYSTEM_PROMPT'];
-    expect(() => parseEnv()).toThrow('Missing required environment variable: SYSTEM_PROMPT');
+    delete process.env['RUN_ID'];
+    expect(() => parseEnv()).toThrow('Either SYSTEM_PROMPT or RUN_ID must be set');
+  });
+
+  it('accepts RUN_ID when SYSTEM_PROMPT is missing', () => {
+    delete process.env['SYSTEM_PROMPT'];
+    process.env['RUN_ID'] = 'run-123';
+    const env = parseEnv();
+    expect(env.SYSTEM_PROMPT).toBe('');
+    expect(env.RUN_ID).toBe('run-123');
   });
 
   it('throws when REPO_NAME is missing', () => {
