@@ -8,5 +8,11 @@ export function exec(cmd: string, options?: ExecOptions): void {
 
 export function spawn(cmd: string, args: string[], options?: ExecOptions): number {
   const result = spawnSync(cmd, args, { stdio: 'inherit', ...options });
+  if (result.error) {
+    console.error(`[spawn] ${cmd} error:`, result.error.message);
+  }
+  if (result.signal) {
+    console.error(`[spawn] ${cmd} killed by signal: ${result.signal}`);
+  }
   return result.status ?? 1;
 }

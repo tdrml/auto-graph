@@ -134,27 +134,35 @@ export async function main(): Promise<void> {
   await worker.prepare(repoDir, env);
 
   const systemPrompt = await resolveSystemPrompt(env);
+  console.log(`[entrypoint] System prompt resolved (${systemPrompt.length} chars)`);
 
   let exitCode = 0;
 
   if (env.DRY_RUN === 'true') {
     console.log('[dry-run] Skipping Claude invocation');
   } else {
+    console.log(`[entrypoint] Launching Claude CLI (model=${process.env['CLAUDE_MODEL'] ?? 'claude-opus-4-6'}, cwd=${repoDir})`);
     exitCode = runClaude(systemPrompt, repoDir);
+    console.log(`[entrypoint] Claude CLI exited with code ${exitCode}`);
   }
 
   if (exitCode === 0) {
     await worker.finalize(repoDir, env);
+  } else {
+    console.error(`[entrypoint] Worker ${env.WORKER_TYPE} failed with exit code ${exitCode}`);
   }
 
+  // Small delay to let CloudWatch flush logs before the container exits
+  await new Promise((resolve) => setTimeout(resolve, 2000));
   process.exit(exitCode);
 }
 
 // Run main only when executed directly (not imported in tests)
 const isMain = process.argv[1]?.endsWith('entrypoint.js') === true;
 if (isMain) {
-  main().catch((err: unknown) => {
+  main().catch(async (err: unknown) => {
     console.error('[entrypoint] Fatal error:', err);
+    await new Promise((resolve) => setTimeout(resolve, 2000));
     process.exit(1);
   });
 }
