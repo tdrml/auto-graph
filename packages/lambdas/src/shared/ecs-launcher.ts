@@ -109,7 +109,11 @@ export async function getECSTaskStatus(
 
   const task = result.tasks?.[0];
   if (task === undefined) {
-    throw new Error(`Task not found: ${taskArn}`);
+    // ECS only retains stopped-task metadata for a limited time (~1 hour).
+    // If the task is no longer found, it already ran to completion and was
+    // cleaned up.  Treat it as STOPPED with exit code 0 so reconcile can
+    // proceed based on the artifacts the task produced (PRs, files, etc.).
+    return { status: 'STOPPED', exitCode: 0 };
   }
 
   const lastStatus = task.lastStatus ?? 'UNKNOWN';

@@ -250,12 +250,13 @@ describe('getECSTaskStatus', () => {
     expect(result).toEqual({ status: 'STOPPED', exitCode: 1 });
   });
 
-  it('throws when task is not found', async () => {
+  it('returns STOPPED with exitCode 0 when task is not found (expired metadata)', async () => {
     ecsMock.on(DescribeTasksCommand).resolves({ tasks: [] });
 
-    await expect(
-      getECSTaskStatus('arn:aws:ecs:us-east-1:123:task/missing', config.ECS_CLUSTER_ARN, config, client),
-    ).rejects.toThrow('Task not found');
+    const result = await getECSTaskStatus(
+      'arn:aws:ecs:us-east-1:123:task/missing', config.ECS_CLUSTER_ARN, config, client,
+    );
+    expect(result).toEqual({ status: 'STOPPED', exitCode: 0 });
   });
 
   it('passes cluster ARN and task ARN to DescribeTasks', async () => {
