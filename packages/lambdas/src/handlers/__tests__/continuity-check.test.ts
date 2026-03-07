@@ -222,19 +222,14 @@ describe('CONTINUITY_CHECK — happy path', () => {
     );
   });
 
-  it('uses empty continuity state for first chapter', async () => {
+  it('does not pass continuity state to prompt builder (CC reads from repo)', async () => {
     const workItem = { type: 'CONTINUITY_CHECK' as const, projectId: 'proj-123', nodeId: 'node-1' };
     const event = makeEvent([makeRecord(workItem)]);
 
     await handler(event, {} as never, () => {});
 
     const [params] = vi.mocked(buildContinuityCheckerPrompt).mock.calls[0]!;
-    expect(params.existingContinuityState).toEqual({
-      characters: [],
-      timeline: [],
-      plotThreads: [],
-      worldState: {},
-    });
+    expect(params).not.toHaveProperty('existingContinuityState');
   });
 
   it('builds the continuity checker prompt with decoded content', async () => {
@@ -347,163 +342,50 @@ describe('CONTINUITY_CHECK — happy path', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Accumulated continuity state
+// Continuity state is NOT loaded by the handler
 // ---------------------------------------------------------------------------
 
-describe('CONTINUITY_CHECK — continuity state from repo', () => {
-  it('reads continuity state from notes/continuity-state.json for chapter > 1', async () => {
-    const continuityStateChapter1 = {
-      characters: [{ name: 'Roland', aliases: [], currentLocation: 'Desert', status: 'alive' as const, lastAppearanceChapter: 1, relationships: [] }],
-      timeline: [],
-      plotThreads: [],
-      worldState: { weather: 'dry' },
-    };
+describe('CONTINUITY_CHECK — continuity state architecture', () => {
+  it('does not fetch continuity-state.json from GitHub (CC reads it from cloned repo)', async () => {
+    const workItem = { type: 'CONTINUITY_CHECK' as const, projectId: 'proj-123', nodeId: 'node-1' };
+    const event = makeEvent([makeRecord(workItem)]);
+
+    await handler(event, {} as never, () => {});
+
+    // Only chapter content + character bible should be fetched (2 calls), NOT continuity-state.json
+    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledTimes(2);
+    const paths = mockGitHubClientMethods.getFileContent.mock.calls.map((c: unknown[]) => c[1]);
+    expect(paths).not.toContain('notes/continuity-state.json');
+  });
+
+  it('only fetches chapter content and character bible for multi-chapter projects', async () => {
     const taskGraphWithMultipleNodes = {
       ...validTaskGraph,
       nodes: [
-        {
-          nodeId: 'node-1',
-          chapterNumber: 1,
-          title: 'The Gunslinger',
-          status: 'MERGED' as const,
-          dependencies: [],
-          revisionRound: 0,
-        },
-        {
-          nodeId: 'node-2',
-          chapterNumber: 2,
-          title: 'The Man in Black',
-          status: 'MERGED' as const,
-          dependencies: ['node-1'],
-          revisionRound: 0,
-        },
+        { nodeId: 'node-1', chapterNumber: 1, title: 'Ch 1', status: 'MERGED' as const, dependencies: [], revisionRound: 0 },
+        { nodeId: 'node-2', chapterNumber: 2, title: 'Ch 2', status: 'MERGED' as const, dependencies: ['node-1'], revisionRound: 0 },
       ],
     };
     mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(taskGraphWithMultipleNodes);
-
     mockGitHubClientMethods.getFileContent
       .mockReset()
-      .mockResolvedValueOnce(makeFileContent('# Chapter 2 Prose'))
-      .mockResolvedValueOnce(makeFileContent('# Character Bible'))
-      .mockResolvedValueOnce(makeFileContent(JSON.stringify(continuityStateChapter1)));
+      .mockResolvedValueOnce(makeFileContent('# Chapter 2'))
+      .mockResolvedValueOnce(makeFileContent('# Characters'));
 
     const workItem = { type: 'CONTINUITY_CHECK' as const, projectId: 'proj-123', nodeId: 'node-2' };
-    const event = makeEvent([makeRecord(workItem)]);
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
 
-    await handler(event, {} as never, () => {});
-
-    // Verify getFileContent was called for notes/continuity-state.json
+    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledTimes(2);
     expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
       { owner: 'test-org', repo: 'the-dark-tower' },
-      'notes/continuity-state.json',
+      'manuscript/chapter-02.md',
       'main',
     );
-
-    const [params] = vi.mocked(buildContinuityCheckerPrompt).mock.calls[0]!;
-    expect(params.existingContinuityState.characters[0]?.name).toBe('Roland');
-    expect(params.existingContinuityState.worldState).toEqual({ weather: 'dry' });
-    expect(params.chapterNumber).toBe(2);
-  });
-
-  it('reads the latest continuity state from repo for chapter 3', async () => {
-    const stateChapter2 = {
-      characters: [
-        { name: 'Roland', aliases: [], currentLocation: 'Town', status: 'alive' as const, lastAppearanceChapter: 2, relationships: [] },
-        { name: 'Jake', aliases: [], currentLocation: 'Town', status: 'alive' as const, lastAppearanceChapter: 2, relationships: [] },
-      ],
-      timeline: [{ chapterNumber: 1, events: ['Roland crosses desert'] }, { chapterNumber: 2, events: ['Roland finds Jake'] }],
-      plotThreads: [],
-      worldState: { weather: 'cloudy' },
-    };
-    const taskGraphWithThreeNodes = {
-      ...validTaskGraph,
-      nodes: [
-        {
-          nodeId: 'node-1',
-          chapterNumber: 1,
-          title: 'Chapter 1',
-          status: 'MERGED' as const,
-          dependencies: [],
-          revisionRound: 0,
-        },
-        {
-          nodeId: 'node-2',
-          chapterNumber: 2,
-          title: 'Chapter 2',
-          status: 'MERGED' as const,
-          dependencies: ['node-1'],
-          revisionRound: 0,
-        },
-        {
-          nodeId: 'node-3',
-          chapterNumber: 3,
-          title: 'Chapter 3',
-          status: 'MERGED' as const,
-          dependencies: ['node-2'],
-          revisionRound: 0,
-        },
-      ],
-    };
-    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(taskGraphWithThreeNodes);
-
-    mockGitHubClientMethods.getFileContent
-      .mockReset()
-      .mockResolvedValueOnce(makeFileContent('# Chapter 3 Prose'))
-      .mockResolvedValueOnce(makeFileContent('# Character Bible'))
-      .mockResolvedValueOnce(makeFileContent(JSON.stringify(stateChapter2)));
-
-    const workItem = { type: 'CONTINUITY_CHECK' as const, projectId: 'proj-123', nodeId: 'node-3' };
-    const event = makeEvent([makeRecord(workItem)]);
-
-    await handler(event, {} as never, () => {});
-
-    const [params] = vi.mocked(buildContinuityCheckerPrompt).mock.calls[0]!;
-    expect(params.existingContinuityState.characters).toHaveLength(2);
-    expect(params.existingContinuityState.worldState).toEqual({ weather: 'cloudy' });
-  });
-
-  it('uses empty state when repo file read fails for chapter > 1', async () => {
-    const taskGraphChapter2 = {
-      ...validTaskGraph,
-      nodes: [
-        {
-          nodeId: 'node-1',
-          chapterNumber: 1,
-          title: 'Chapter 1',
-          status: 'MERGED' as const,
-          dependencies: [],
-          revisionRound: 0,
-        },
-        {
-          nodeId: 'node-2',
-          chapterNumber: 2,
-          title: 'Chapter 2',
-          status: 'MERGED' as const,
-          dependencies: ['node-1'],
-          revisionRound: 0,
-        },
-      ],
-    };
-    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(taskGraphChapter2);
-
-    mockGitHubClientMethods.getFileContent
-      .mockReset()
-      .mockResolvedValueOnce(makeFileContent('# Chapter 2 Prose'))
-      .mockResolvedValueOnce(makeFileContent('# Character Bible'))
-      .mockRejectedValueOnce(new Error('Not Found')); // notes/continuity-state.json fails
-
-    const workItem = { type: 'CONTINUITY_CHECK' as const, projectId: 'proj-123', nodeId: 'node-2' };
-    const event = makeEvent([makeRecord(workItem)]);
-
-    await handler(event, {} as never, () => {});
-
-    const [params] = vi.mocked(buildContinuityCheckerPrompt).mock.calls[0]!;
-    expect(params.existingContinuityState).toEqual({
-      characters: [],
-      timeline: [],
-      plotThreads: [],
-      worldState: {},
-    });
+    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
+      { owner: 'test-org', repo: 'the-dark-tower' },
+      'outline/character-bible.md',
+      'main',
+    );
   });
 });
 

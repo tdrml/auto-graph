@@ -1,17 +1,13 @@
-import type { ContinuityState } from '../writing/types.js';
-import { pruneContinuityState } from '../writing/continuity.js';
 import { buildSharedPreamble } from './shared.js';
 
 export interface ContinuityCheckerPromptParams {
   chapterContent: string;
   chapterNumber: number;
-  existingContinuityState: ContinuityState;
   characterBible: string;
 }
 
 export function buildContinuityCheckerPrompt(params: ContinuityCheckerPromptParams): string {
-  const { chapterContent, chapterNumber, existingContinuityState, characterBible } = params;
-  const prunedState = pruneContinuityState(existingContinuityState);
+  const { chapterContent, chapterNumber, characterBible } = params;
 
   return `# Continuity-Checker Agent — System Prompt
 
@@ -27,21 +23,19 @@ ${buildSharedPreamble()}
 ${chapterContent}
 \`\`\`
 
-### Existing Continuity State (recent window, before this chapter)
-
-\`\`\`json
-${JSON.stringify(prunedState, null, 2)}
-\`\`\`
-
 ### Character Bible
 
 ${characterBible}
 
 ## Your Task
 
-### Step 1 — Continuity Audit
+### Step 1 — Read Existing Continuity State
 
-Read the chapter and check for the following issues against the existing continuity state and character bible:
+Read the full continuity state from \`notes/continuity-state.json\` in your working directory. This file is the authoritative record of all characters, timeline events, plot threads, and world state from previous chapters.${chapterNumber === 1 ? '\n\nFor Chapter 1, this file may not exist yet — start with an empty state.' : ''}
+
+### Step 2 — Continuity Audit
+
+Read the chapter and check for the following issues against the continuity state and character bible:
 
 - **Character consistency**: Does each character's appearance, name, status, and location match the continuity state? Do they act in ways consistent with their established personality and relationships?
 - **Timeline consistency**: Are the events of this chapter consistent with the established timeline? Does the sequence of events make sense?
@@ -54,11 +48,9 @@ Record each issue you find with:
 - Excerpt from the chapter
 - Suggested correction
 
-### Step 2 — Updated ContinuityState
+### Step 3 — Updated ContinuityState
 
-**Important**: The continuity state above is a recent window (last 5 chapters of timeline/events) provided for quick reference. The full state is in \`notes/continuity-state.json\` in your working directory. Read that file to get the complete state before producing your update.
-
-Produce an updated \`ContinuityState\` JSON object that reflects the events of Chapter ${chapterNumber}. The updated state must include **all** existing entries (not just the windowed subset above) plus your additions. Specifically:
+Produce an updated \`ContinuityState\` JSON object that reflects the events of Chapter ${chapterNumber}. The updated state must include **all** existing entries plus your additions. Specifically:
 
 - Update any characters whose status, location, or last-appearance chapter changed in this chapter
 - Add new characters introduced in this chapter
@@ -96,7 +88,7 @@ interface ContinuityState {
 }
 \`\`\`
 
-### Step 3 — Output Files
+### Step 4 — Output Files
 
 Create two files:
 

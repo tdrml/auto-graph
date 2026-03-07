@@ -506,7 +506,6 @@ describe('buildContinuityCheckerPrompt', () => {
   const params: Parameters<typeof buildContinuityCheckerPrompt>[0] = {
     chapterContent: '# Chapter 3: The Cavern\n\nAlice lit her torch and stepped forward.',
     chapterNumber: 3,
-    existingContinuityState: baseContinuityState,
     characterBible: '# Characters\n\nAlice — brave archaeologist, carries a torch',
   };
 
@@ -525,12 +524,13 @@ describe('buildContinuityCheckerPrompt', () => {
     expect(result).toContain('Alice lit her torch and stepped forward.');
   });
 
-  it('includes the existing continuity state as JSON', () => {
+  it('instructs CC to read continuity state from repo (not embedded in prompt)', () => {
     const result = buildContinuityCheckerPrompt(params);
-    expect(result).toContain('"characters"');
-    expect(result).toContain('"timeline"');
-    expect(result).toContain('"plotThreads"');
-    expect(result).toContain('"worldState"');
+    expect(result).toContain('notes/continuity-state.json');
+    expect(result).toContain('working directory');
+    // State should NOT be embedded as JSON in the prompt
+    expect(result).not.toContain('"characters"');
+    expect(result).not.toContain('"plotThreads"');
   });
 
   it('embeds the character bible', () => {
