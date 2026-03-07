@@ -191,7 +191,7 @@ describe('Continuity state propagation', () => {
 
     // Verify getFileContent was called for notes/continuity-state.json
     const fileContentCalls = mockGitHub.getFileContent.mock.calls;
-    const continuityStateCalls = fileContentCalls.filter(([, path]: [unknown, string]) => path === 'notes/continuity-state.json');
+    const continuityStateCalls = fileContentCalls.filter((args: unknown[]) => args[1] === 'notes/continuity-state.json');
     expect(continuityStateCalls).toHaveLength(1);
 
     // Node 2 should be in WRITING status (the writer was launched)
