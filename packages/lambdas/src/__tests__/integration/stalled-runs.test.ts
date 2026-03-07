@@ -2,7 +2,7 @@
  * Integration test: Stalled agent runs.
  *
  * Verifies that the reconcile-enqueuer Lambda detects agent runs that have been
- * RUNNING for > 30 minutes and re-enqueues RECONCILE work items for each.
+ * RUNNING for > 10 minutes and re-enqueues RECONCILE work items for each.
  */
 import { describe, it, expect, beforeEach, beforeAll, vi } from 'vitest';
 
@@ -49,8 +49,8 @@ import { resetMockGitHub } from './helpers/mock-github.js';
 import { BASE_ENV, MOCK_TASK_ARN } from './helpers/test-data.js';
 import { reconcileEnqueuerHandler } from './helpers/pipeline-runner.js';
 
-const THIRTY_FIVE_MINUTES_AGO = new Date(Date.now() - 35 * 60 * 1000).toISOString();
-const TEN_MINUTES_AGO = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+const FIFTEEN_MINUTES_AGO = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+const FIVE_MINUTES_AGO = new Date(Date.now() - 5 * 60 * 1000).toISOString();
 
 beforeAll(() => {
   for (const [key, value] of Object.entries(BASE_ENV)) {
@@ -74,7 +74,7 @@ describe('Stalled run detection (reconcile-enqueuer)', () => {
       workerType: 'writer',
       nodeId: 'node-1',
       status: 'RUNNING',
-      startedAt: TEN_MINUTES_AGO,
+      startedAt: FIVE_MINUTES_AGO,
     });
 
     await reconcileEnqueuerHandler(undefined);
@@ -90,7 +90,7 @@ describe('Stalled run detection (reconcile-enqueuer)', () => {
       workerType: 'writer',
       nodeId: 'node-1',
       status: 'RUNNING',
-      startedAt: THIRTY_FIVE_MINUTES_AGO,
+      startedAt: FIFTEEN_MINUTES_AGO,
     });
 
     await reconcileEnqueuerHandler(undefined);
@@ -110,7 +110,7 @@ describe('Stalled run detection (reconcile-enqueuer)', () => {
       workerType: 'writer',
       nodeId: 'node-1',
       status: 'RUNNING',
-      startedAt: THIRTY_FIVE_MINUTES_AGO,
+      startedAt: FIFTEEN_MINUTES_AGO,
     });
     store.agentRuns.set('run-s2', {
       runId: 'run-s2',
@@ -119,7 +119,7 @@ describe('Stalled run detection (reconcile-enqueuer)', () => {
       workerType: 'editor',
       nodeId: 'node-2',
       status: 'RUNNING',
-      startedAt: THIRTY_FIVE_MINUTES_AGO,
+      startedAt: FIFTEEN_MINUTES_AGO,
     });
     store.agentRuns.set('run-s3', {
       runId: 'run-s3',
@@ -128,7 +128,7 @@ describe('Stalled run detection (reconcile-enqueuer)', () => {
       workerType: 'reviser',
       nodeId: 'node-3',
       status: 'RUNNING',
-      startedAt: THIRTY_FIVE_MINUTES_AGO,
+      startedAt: FIFTEEN_MINUTES_AGO,
     });
 
     await reconcileEnqueuerHandler(undefined);
@@ -151,7 +151,7 @@ describe('Stalled run detection (reconcile-enqueuer)', () => {
       workerType: 'writer',
       nodeId: 'node-1',
       status: 'SUCCEEDED',
-      startedAt: THIRTY_FIVE_MINUTES_AGO,
+      startedAt: FIFTEEN_MINUTES_AGO,
     });
     store.agentRuns.set('run-failed', {
       runId: 'run-failed',
@@ -160,7 +160,7 @@ describe('Stalled run detection (reconcile-enqueuer)', () => {
       workerType: 'editor',
       nodeId: 'node-2',
       status: 'FAILED',
-      startedAt: THIRTY_FIVE_MINUTES_AGO,
+      startedAt: FIFTEEN_MINUTES_AGO,
     });
     store.agentRuns.set('run-stalled', {
       runId: 'run-stalled',
@@ -168,7 +168,7 @@ describe('Stalled run detection (reconcile-enqueuer)', () => {
       taskArn: MOCK_TASK_ARN,
       workerType: 'planner',
       status: 'RUNNING',
-      startedAt: THIRTY_FIVE_MINUTES_AGO,
+      startedAt: FIFTEEN_MINUTES_AGO,
     });
 
     await reconcileEnqueuerHandler(undefined);
@@ -177,8 +177,8 @@ describe('Stalled run detection (reconcile-enqueuer)', () => {
     expect((pendingQueue[0] as { runId: string }).runId).toBe('run-stalled');
   });
 
-  it('correctly identifies the stall threshold as 30 minutes', async () => {
-    const exactlyThirtyMinutesAgo = new Date(Date.now() - 30 * 60 * 1000 - 1).toISOString();
+  it('correctly identifies the stall threshold as 10 minutes', async () => {
+    const justOverTenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000 - 1).toISOString();
 
     store.agentRuns.set('run-just-over', {
       runId: 'run-just-over',
@@ -187,18 +187,18 @@ describe('Stalled run detection (reconcile-enqueuer)', () => {
       workerType: 'writer',
       nodeId: 'node-1',
       status: 'RUNNING',
-      startedAt: exactlyThirtyMinutesAgo,
+      startedAt: justOverTenMinutesAgo,
     });
 
     await reconcileEnqueuerHandler(undefined);
 
-    // Should be detected as stalled (just over 30 minutes)
+    // Should be detected as stalled (just over 10 minutes)
     expect(pendingQueue).toHaveLength(1);
   });
 
-  it('does not flag a run started exactly at the boundary as stalled', async () => {
-    // A run that started 29 minutes ago is NOT stalled
-    const twentyNineMinutesAgo = new Date(Date.now() - 29 * 60 * 1000).toISOString();
+  it('does not flag a run started within the threshold as stalled', async () => {
+    // A run that started 9 minutes ago is NOT stalled
+    const nineMinutesAgo = new Date(Date.now() - 9 * 60 * 1000).toISOString();
 
     store.agentRuns.set('run-recent', {
       runId: 'run-recent',
@@ -207,7 +207,7 @@ describe('Stalled run detection (reconcile-enqueuer)', () => {
       workerType: 'writer',
       nodeId: 'node-1',
       status: 'RUNNING',
-      startedAt: twentyNineMinutesAgo,
+      startedAt: nineMinutesAgo,
     });
 
     await reconcileEnqueuerHandler(undefined);
@@ -224,7 +224,7 @@ describe('Stalled run detection (reconcile-enqueuer)', () => {
         workerType: 'writer',
         nodeId: `node-${i}`,
         status: 'RUNNING',
-        startedAt: THIRTY_FIVE_MINUTES_AGO,
+        startedAt: FIFTEEN_MINUTES_AGO,
       });
     }
 

@@ -2,7 +2,7 @@ import { GetCommand, PutCommand, QueryCommand, ScanCommand, UpdateCommand } from
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import type { AgentRunItem, AgentRunStatus } from './types.js';
 
-const STALL_THRESHOLD_MS = 30 * 60 * 1000;
+const STALL_THRESHOLD_MS = 10 * 60 * 1000;
 
 export class AgentRunService {
   private readonly tableName: string;

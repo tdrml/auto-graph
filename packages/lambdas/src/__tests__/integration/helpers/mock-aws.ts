@@ -183,7 +183,7 @@ export class MockAgentRunService {
   }
 
   async listStalled(): Promise<AgentRunItem[]> {
-    const cutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+    const cutoff = new Date(Date.now() - 10 * 60 * 1000).toISOString();
     return Array.from(store.agentRuns.values()).filter(
       (run) => run.status === 'RUNNING' && run.startedAt < cutoff,
     );

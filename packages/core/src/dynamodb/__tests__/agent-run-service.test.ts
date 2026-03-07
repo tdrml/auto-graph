@@ -116,11 +116,11 @@ describe('AgentRunService.listByProject', () => {
 });
 
 describe('AgentRunService.listStalled', () => {
-  it('scans for RUNNING runs started more than 30 minutes ago', async () => {
+  it('scans for RUNNING runs started more than 10 minutes ago', async () => {
     const stalledRun: AgentRunItem = {
       ...baseRun,
       runId: 'run-stalled',
-      startedAt: new Date(Date.now() - 40 * 60 * 1000).toISOString(),
+      startedAt: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
     };
     ddbMock.on(ScanCommand).resolves({ Items: [stalledRun] });
     const svc = new AgentRunService(client, prefix);
@@ -132,10 +132,10 @@ describe('AgentRunService.listStalled', () => {
     expect(input.TableName).toBe(tableName);
     expect(input.ExpressionAttributeNames!['#status']).toBe('status');
     expect(input.ExpressionAttributeValues![':running']).toBe('RUNNING');
-    // cutoff should be roughly 30 minutes ago
+    // cutoff should be roughly 10 minutes ago
     const cutoff = new Date(input.ExpressionAttributeValues![':cutoff'] as string);
-    const thirtyMinsAgo = new Date(Date.now() - 30 * 60 * 1000);
-    expect(Math.abs(cutoff.getTime() - thirtyMinsAgo.getTime())).toBeLessThan(2000);
+    const tenMinsAgo = new Date(Date.now() - 10 * 60 * 1000);
+    expect(Math.abs(cutoff.getTime() - tenMinsAgo.getTime())).toBeLessThan(2000);
   });
 
   it('returns empty array when no stalled runs', async () => {
