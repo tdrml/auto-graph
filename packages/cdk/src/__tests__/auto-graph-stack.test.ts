@@ -113,7 +113,6 @@ describe('AutoGraphStack', () => {
         'bootstrap-repo',
         'generate-outline',
         'plan-chapters',
-        'create-issues',
         'trigger-chapter',
         'trigger-next-chapter',
         'review-chapter',
@@ -131,6 +130,15 @@ describe('AutoGraphStack', () => {
           ContentBasedDeduplication: false,
         });
       }
+    });
+
+    it('creates the create-issues queue with 660s visibility timeout', () => {
+      template.hasResourceProperties('AWS::SQS::Queue', {
+        QueueName: 'test-create-issues.fifo',
+        FifoQueue: true,
+        VisibilityTimeout: 660,
+        ContentBasedDeduplication: false,
+      });
     });
 
     it('creates the reconcile queue with 120s visibility timeout', () => {

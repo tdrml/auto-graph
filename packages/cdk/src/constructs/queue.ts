@@ -21,6 +21,7 @@ export const MESSAGE_TYPES = [
 export type MessageType = (typeof MESSAGE_TYPES)[number];
 
 const VISIBILITY_TIMEOUTS: Partial<Record<MessageType, number>> = {
+  'create-issues': 660,
   reconcile: 120,
 };
 
