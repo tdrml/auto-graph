@@ -384,8 +384,8 @@ describe('AutoGraphStack', () => {
   });
 
   describe('CloudWatch alarms', () => {
-    it('creates 16 CloudWatch alarms (13 per-type DLQ + 3 operational)', () => {
-      template.resourceCountIs('AWS::CloudWatch::Alarm', 16);
+    it('creates 21 CloudWatch alarms (18 per-type DLQ + 3 operational)', () => {
+      template.resourceCountIs('AWS::CloudWatch::Alarm', 21);
     });
 
     it('creates a composite alarm for any DLQ messages', () => {
