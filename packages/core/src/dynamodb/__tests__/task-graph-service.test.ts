@@ -194,17 +194,3 @@ describe('TaskGraphService.updateNodeStatus', () => {
   });
 });
 
-describe('TaskGraphService.updateNodeContinuityState', () => {
-  it('updates continuityState of the specified node', async () => {
-    ddbMock.on(QueryCommand).resolves({ Items: [baseGraph] });
-    ddbMock.on(UpdateCommand).resolves({});
-
-    const svc = new TaskGraphService(client, prefix);
-    await svc.updateNodeContinuityState('proj-001', 1, 'node-1', 'some-state');
-
-    const updateCalls = ddbMock.commandCalls(UpdateCommand);
-    const nodes = updateCalls[0]!.args[0].input.ExpressionAttributeValues![':nodes'] as TaskNode[];
-    const updated = nodes.find((n) => n.nodeId === 'node-1');
-    expect(updated?.continuityState).toBe('some-state');
-  });
-});

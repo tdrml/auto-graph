@@ -153,7 +153,6 @@ let mockTaskGraphServiceMethods: {
   getLatest: ReturnType<typeof vi.fn>;
   create: ReturnType<typeof vi.fn>;
   updateNodeStatus: ReturnType<typeof vi.fn>;
-  updateNodeContinuityState: ReturnType<typeof vi.fn>;
 };
 let mockAgentRunServiceMethods: {
   get: ReturnType<typeof vi.fn>;
@@ -197,7 +196,6 @@ beforeEach(() => {
     getLatest: vi.fn().mockResolvedValue(validTaskGraph),
     create: vi.fn().mockResolvedValue(undefined),
     updateNodeStatus: vi.fn().mockResolvedValue(undefined),
-    updateNodeContinuityState: vi.fn().mockResolvedValue(undefined),
   };
   vi.mocked(TaskGraphService).mockImplementation(() => mockTaskGraphServiceMethods as never);
 
@@ -711,41 +709,10 @@ describe('RECONCILE — reviser success', () => {
 // ---------------------------------------------------------------------------
 
 describe('RECONCILE — continuity-checker success', () => {
-  const continuityState = JSON.stringify({
-    characters: [{ name: 'Roland', aliases: [], currentLocation: 'Desert', status: 'alive', lastAppearanceChapter: 1, relationships: [] }],
-    timeline: [],
-    plotThreads: [],
-    worldState: {},
-  });
-
   beforeEach(() => {
     mockAgentRunServiceMethods.get.mockResolvedValue(
       makeAgentRun({ workerType: 'continuity-checker', nodeId: 'node-1' }),
     );
-    mockGitHubClientMethods.getFileContent.mockResolvedValue(makeFileContent(continuityState));
-  });
-
-  it('fetches notes/continuity-state.json from the repo', async () => {
-    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
-    await handler(makeEvent([makeRecord(workItem)]));
-
-    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
-      { owner: 'test-org', repo: 'the-dark-tower' },
-      'notes/continuity-state.json',
-      'main',
-    );
-  });
-
-  it('updates node continuity state in DynamoDB', async () => {
-    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
-    await handler(makeEvent([makeRecord(workItem)]));
-
-    expect(mockTaskGraphServiceMethods.updateNodeContinuityState).toHaveBeenCalledOnce();
-    const [pid, version, nid, state] = mockTaskGraphServiceMethods.updateNodeContinuityState.mock.calls[0]!;
-    expect(pid).toBe('proj-123');
-    expect(version).toBe(1);
-    expect(nid).toBe('node-1');
-    expect(state).toBe(continuityState);
   });
 
   it('enqueues TRIGGER_NEXT_CHAPTER', async () => {
@@ -755,6 +722,17 @@ describe('RECONCILE — continuity-checker success', () => {
     expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
     const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
     expect(enqueuedItem).toEqual({ type: 'TRIGGER_NEXT_CHAPTER', projectId: 'proj-123' });
+  });
+
+  it('does not read continuity state from repo (state lives in repo, not DynamoDB)', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    // getFileContent should NOT be called for notes/continuity-state.json
+    const continuityStateCalls = mockGitHubClientMethods.getFileContent.mock.calls.filter(
+      (call: unknown[]) => call[1] === 'notes/continuity-state.json',
+    );
+    expect(continuityStateCalls).toHaveLength(0);
   });
 });
 

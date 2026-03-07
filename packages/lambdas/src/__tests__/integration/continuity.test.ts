@@ -84,7 +84,7 @@ beforeEach(() => {
 });
 
 describe('Continuity state propagation', () => {
-  it('stores continuity state in the node after continuity-checker reconcile', async () => {
+  it('enqueues TRIGGER_NEXT_CHAPTER after continuity-checker reconcile (state stays in repo)', async () => {
     // Set up: chapter 1 node with MERGED status, an agent run for the continuity checker
     const node1 = makeChapterNode('node-1', 1, { status: 'MERGED', wordCount: 300 });
     const graph = makeTaskGraphItem([node1], { version: 2 });
@@ -107,22 +107,19 @@ describe('Continuity state propagation', () => {
     // Process the RECONCILE work item for the continuity-checker run
     await dispatch({ type: 'RECONCILE', projectId: PROJECT_ID, runId });
 
-    // Verify: node 1 should now have continuityState
+    // Continuity state is NOT stored in the node — it stays in the repo.
+    // Verify TRIGGER_NEXT_CHAPTER was enqueued.
+    expect(pendingQueue).toHaveLength(1);
+    expect((pendingQueue[0] as { type: string }).type).toBe('TRIGGER_NEXT_CHAPTER');
+
+    // Node should NOT have continuityState set (it's in the repo now)
     const updatedGraph = store.taskGraphsByProjectVersion.get(PROJECT_ID)?.get(2);
     const updatedNode = updatedGraph?.nodes.find((n) => n.nodeId === 'node-1');
     expect(updatedNode).toBeDefined();
-    expect(updatedNode!.continuityState).toBeDefined();
-
-    const parsedState = JSON.parse(updatedNode!.continuityState!);
-    expect(parsedState).toMatchObject({
-      characters: expect.any(Array),
-      timeline: expect.any(Array),
-      plotThreads: expect.any(Array),
-      worldState: expect.any(Object),
-    });
+    expect(updatedNode!.continuityState).toBeUndefined();
   });
 
-  it('stores the exact continuity state returned by the GitHub mock', async () => {
+  it('does not store continuity state in the node (state lives in repo)', async () => {
     const node1 = makeChapterNode('node-1', 1, { status: 'MERGED' });
     store.taskGraphsByProjectVersion.set(
       PROJECT_ID,
@@ -147,22 +144,16 @@ describe('Continuity state propagation', () => {
     const graph = store.taskGraphsByProjectVersion.get(PROJECT_ID)?.get(2);
     const node = graph!.nodes.find((n) => n.nodeId === 'node-1')!;
 
-    // The stored continuityState should match what the GitHub mock returned
-    expect(JSON.parse(node.continuityState!)).toEqual(JSON.parse(MOCK_CONTINUITY_STATE));
+    // Continuity state should NOT be stored in the node — it stays in the repo
+    expect(node.continuityState).toBeUndefined();
   });
 
-  it('accumulates continuity state: chapter 2 node shows state from chapter 1', async () => {
+  it('trigger-chapter reads continuity state from repo for chapter 2', async () => {
     // Set up a 2-chapter project where chapter 2 depends on chapter 1
-    const continuityStateJson = JSON.stringify({
-      characters: [{ name: 'Roland', aliases: [], currentLocation: 'The Tower', status: 'alive', lastAppearanceChapter: 1, relationships: [] }],
-      timeline: [{ chapter: 1, event: 'Roland enters the desert' }],
-      plotThreads: [{ name: 'The Dark Tower quest', status: 'ongoing' }],
-      worldState: { weather: 'harsh desert' },
-    });
+    // Continuity state is in the repo file notes/continuity-state.json (already seeded in beforeEach)
 
     const node1 = makeChapterNode('node-1', 1, {
       status: 'MERGED',
-      continuityState: continuityStateJson,
     });
     const node2 = makeChapterNode('node-2', 2, {
       status: 'PENDING',
@@ -186,7 +177,7 @@ describe('Continuity state propagation', () => {
       }),
     );
 
-    // Trigger chapter 2 — it should read node1's continuityState from the task graph
+    // Trigger chapter 2 — it should read continuity state from notes/continuity-state.json
     await dispatch({
       type: 'TRIGGER_CHAPTER',
       projectId: PROJECT_ID,
@@ -197,6 +188,11 @@ describe('Continuity state propagation', () => {
     // Chapter 2 should have been triggered (RECONCILE enqueued)
     expect(pendingQueue).toHaveLength(1);
     expect((pendingQueue[0] as { type: string }).type).toBe('RECONCILE');
+
+    // Verify getFileContent was called for notes/continuity-state.json
+    const fileContentCalls = mockGitHub.getFileContent.mock.calls;
+    const continuityStateCalls = fileContentCalls.filter(([, path]: [unknown, string]) => path === 'notes/continuity-state.json');
+    expect(continuityStateCalls).toHaveLength(1);
 
     // Node 2 should be in WRITING status (the writer was launched)
     const graph = store.taskGraphsByProjectVersion.get(PROJECT_ID)?.get(2);
@@ -226,18 +222,12 @@ describe('Continuity state propagation', () => {
     expect((pendingQueue[0] as { type: string }).type).toBe('RECONCILE');
   });
 
-  it('review-chapter uses continuity state from previous node for the editor prompt', async () => {
-    const continuityStateJson = JSON.stringify({
-      characters: [{ name: 'Roland', aliases: [], currentLocation: 'The Tower', status: 'alive', lastAppearanceChapter: 1, relationships: [] }],
-      timeline: [],
-      plotThreads: [],
-      worldState: {},
-    });
+  it('review-chapter reads continuity state from repo for the editor prompt', async () => {
+    // Continuity state is in the repo file notes/continuity-state.json (already seeded in beforeEach)
 
-    // Chapter 1 is MERGED with continuity state; chapter 2 is in REVIEWING
+    // Chapter 1 is MERGED; chapter 2 is in REVIEWING
     const node1 = makeChapterNode('node-1', 1, {
       status: 'MERGED',
-      continuityState: continuityStateJson,
     });
     const node2 = makeChapterNode('node-2', 2, {
       status: 'REVIEWING',

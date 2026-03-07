@@ -165,10 +165,6 @@ describe('Full pipeline flow (1-chapter project)', () => {
     const node = taskGraph!.nodes[0]!;
     expect(node.status).toBe('MERGED');
     expect(node.wordCount).toBe(300);
-    expect(node.continuityState).toBeDefined();
-    expect(JSON.parse(node.continuityState!)).toMatchObject({
-      characters: expect.arrayContaining([expect.objectContaining({ name: 'Roland' })]),
-    });
   });
 
   it('records the correct pipeline step sequence', async () => {

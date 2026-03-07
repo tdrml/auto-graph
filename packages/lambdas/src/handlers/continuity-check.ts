@@ -67,22 +67,15 @@ export const handler = withSQSHandler(async (workItem, context) => {
   const chapterContent = Buffer.from(chapterFile.content, 'base64').toString('utf-8');
   const characterBible = Buffer.from(characterBibleFile.content, 'base64').toString('utf-8');
 
-  // Build accumulated continuity state from all previously merged chapters in order
-  const mergedPrevNodes = taskGraph.nodes
-    .filter((n) => n.status === 'MERGED' && n.chapterNumber < node.chapterNumber)
-    .sort((a, b) => a.chapterNumber - b.chapterNumber);
-
+  // Load accumulated continuity state from repo (written by previous continuity checks)
   let existingContinuityState: ContinuityState = EMPTY_CONTINUITY_STATE;
-  for (const prevNode of mergedPrevNodes) {
-    if (prevNode.continuityState) {
-      try {
-        existingContinuityState = JSON.parse(prevNode.continuityState) as ContinuityState;
-      } catch {
-        logger.warn('Failed to parse continuity state for node, skipping', {
-          prevNodeId: prevNode.nodeId,
-          chapterNumber: prevNode.chapterNumber,
-        });
-      }
+  if (node.chapterNumber > 1) {
+    try {
+      const stateFile = await github.getFileContent(repo, 'notes/continuity-state.json', 'main');
+      const stateContent = Buffer.from(stateFile.content, 'base64').toString('utf-8');
+      existingContinuityState = JSON.parse(stateContent) as ContinuityState;
+    } catch {
+      logger.warn('Failed to load continuity state from repo, using empty state', { projectId });
     }
   }
 

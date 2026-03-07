@@ -93,12 +93,6 @@ const validTaskGraph = {
       status: 'PENDING' as const,
       dependencies: ['node-1'],
       revisionRound: 0,
-      continuityState: JSON.stringify({
-        characters: [{ name: 'Roland', aliases: [], currentLocation: 'Desert', status: 'alive', lastAppearanceChapter: 1, relationships: [] }],
-        timeline: [],
-        plotThreads: [],
-        worldState: {},
-      }),
     },
   ],
   edges: [{ from: 'node-1', to: 'node-2' }],
@@ -280,10 +274,9 @@ describe('TRIGGER_CHAPTER — happy path', () => {
     expect(params.previousChapterSummary).toBe('');
   });
 
-  it('loads continuity state from previous chapter node', async () => {
-    // Simulate chapter 2 trigger — node-2 has continuityState set from node-1 (the previous chapter)
-    // The graph has node-1 with chapterNumber=1, which would be the previous chapter for chapter 2
-    const taskGraphWithPrevContinuity = {
+  it('loads continuity state from repo file notes/continuity-state.json', async () => {
+    // Simulate chapter 2 trigger — continuity state is now read from the repo file
+    const taskGraphWithMergedChapter1 = {
       ...validTaskGraph,
       nodes: [
         {
@@ -293,12 +286,6 @@ describe('TRIGGER_CHAPTER — happy path', () => {
           status: 'MERGED' as const,
           dependencies: [],
           revisionRound: 0,
-          continuityState: JSON.stringify({
-            characters: [{ name: 'Roland', aliases: [], currentLocation: 'Desert', status: 'alive', lastAppearanceChapter: 1, relationships: [] }],
-            timeline: [],
-            plotThreads: [],
-            worldState: { weather: 'dry' },
-          }),
         },
         {
           nodeId: 'node-2',
@@ -310,20 +297,35 @@ describe('TRIGGER_CHAPTER — happy path', () => {
         },
       ],
     };
-    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(taskGraphWithPrevContinuity);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(taskGraphWithMergedChapter1);
 
-    // Mock getFileContent for chapter 1 summary + outline/bibles
+    const continuityStateJson = JSON.stringify({
+      characters: [{ name: 'Roland', aliases: [], currentLocation: 'Desert', status: 'alive', lastAppearanceChapter: 1, relationships: [] }],
+      timeline: [],
+      plotThreads: [],
+      worldState: { weather: 'dry' },
+    });
+
+    // Mock getFileContent for outline/bibles + continuity-state.json + chapter 1 summary
     mockGitHubClientMethods.getFileContent
       .mockReset()
       .mockResolvedValueOnce(makeFileContent('# Master Outline'))
       .mockResolvedValueOnce(makeFileContent('# Character Bible'))
       .mockResolvedValueOnce(makeFileContent('# World Bible'))
+      .mockResolvedValueOnce(makeFileContent(continuityStateJson))
       .mockResolvedValueOnce(makeFileContent('# Chapter 1 content'));
 
     const workItem = { type: 'TRIGGER_CHAPTER' as const, projectId: 'proj-123', nodeId: 'node-2', chapterNumber: 2 };
     const event = makeEvent([makeRecord(workItem)]);
 
     await handler(event, {} as never, () => {});
+
+    // Verify getFileContent was called for notes/continuity-state.json
+    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
+      { owner: 'test-org', repo: 'the-dark-tower' },
+      'notes/continuity-state.json',
+      'main',
+    );
 
     const [params] = vi.mocked(buildWriterPrompt).mock.calls[0]!;
     expect(params.continuityState.characters[0]?.name).toBe('Roland');
@@ -359,6 +361,7 @@ describe('TRIGGER_CHAPTER — happy path', () => {
       .mockResolvedValueOnce(makeFileContent('# Master Outline'))
       .mockResolvedValueOnce(makeFileContent('# Character Bible'))
       .mockResolvedValueOnce(makeFileContent('# World Bible'))
+      .mockResolvedValueOnce(makeFileContent('{}')) // notes/continuity-state.json
       .mockResolvedValueOnce(makeFileContent('# Chapter 1 prose content'));
 
     const workItem = { type: 'TRIGGER_CHAPTER' as const, projectId: 'proj-123', nodeId: 'node-2', chapterNumber: 2 };
@@ -390,6 +393,7 @@ describe('TRIGGER_CHAPTER — happy path', () => {
       .mockResolvedValueOnce(makeFileContent('# Master Outline'))
       .mockResolvedValueOnce(makeFileContent('# Character Bible'))
       .mockResolvedValueOnce(makeFileContent('# World Bible'))
+      .mockResolvedValueOnce(makeFileContent('{}')) // notes/continuity-state.json
       .mockRejectedValueOnce(new Error('Not Found'));
 
     const workItem = { type: 'TRIGGER_CHAPTER' as const, projectId: 'proj-123', nodeId: 'node-2', chapterNumber: 2 };

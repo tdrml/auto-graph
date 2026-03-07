@@ -457,18 +457,9 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
       const nodeId = agentRun.nodeId;
       if (!nodeId) throw new Error(`Continuity-checker run ${runId} missing nodeId`);
 
-      const stateFile = await github.getFileContent(repo, 'notes/continuity-state.json', 'main');
-      const stateContent = Buffer.from(stateFile.content, 'base64').toString('utf-8');
-
-      const taskGraph = await taskGraphService.getLatest(projectId);
-      if (!taskGraph) throw new Error(`Task graph not found for project: ${projectId}`);
-
-      await taskGraphService.updateNodeContinuityState(
-        projectId,
-        taskGraph.version,
-        nodeId,
-        stateContent,
-      );
+      // Continuity state is stored in the repo (notes/continuity-state.json) by the
+      // continuity-checker worker. Consumers read it from the repo directly, avoiding
+      // DynamoDB's 400KB item size limit on the task graph (which contains all nodes).
 
       await enqueue(config.SQS_QUEUE_URL_PREFIX, { type: 'TRIGGER_NEXT_CHAPTER', projectId });
 

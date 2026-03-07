@@ -246,8 +246,8 @@ describe('REVIEW_CHAPTER — happy path', () => {
     });
   });
 
-  it('loads continuity state from previous chapter node', async () => {
-    const taskGraphWithPrevContinuity = {
+  it('loads continuity state from repo file notes/continuity-state.json', async () => {
+    const taskGraphWithMergedChapter1 = {
       ...validTaskGraph,
       nodes: [
         {
@@ -257,12 +257,6 @@ describe('REVIEW_CHAPTER — happy path', () => {
           status: 'MERGED' as const,
           dependencies: [],
           revisionRound: 0,
-          continuityState: JSON.stringify({
-            characters: [{ name: 'Roland', aliases: [], currentLocation: 'Desert', status: 'alive', lastAppearanceChapter: 1, relationships: [] }],
-            timeline: [],
-            plotThreads: [],
-            worldState: { weather: 'dry' },
-          }),
         },
         {
           nodeId: 'node-2',
@@ -274,25 +268,40 @@ describe('REVIEW_CHAPTER — happy path', () => {
         },
       ],
     };
-    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(taskGraphWithPrevContinuity);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(taskGraphWithMergedChapter1);
+
+    const continuityStateJson = JSON.stringify({
+      characters: [{ name: 'Roland', aliases: [], currentLocation: 'Desert', status: 'alive', lastAppearanceChapter: 1, relationships: [] }],
+      timeline: [],
+      plotThreads: [],
+      worldState: { weather: 'dry' },
+    });
 
     mockGitHubClientMethods.getFileContent
       .mockReset()
       .mockResolvedValueOnce(makeFileContent('# Chapter 2 Prose'))
-      .mockResolvedValueOnce(makeFileContent('# Master Outline'));
+      .mockResolvedValueOnce(makeFileContent('# Master Outline'))
+      .mockResolvedValueOnce(makeFileContent(continuityStateJson));
 
     const workItem = { type: 'REVIEW_CHAPTER' as const, projectId: 'proj-123', nodeId: 'node-2', prNumber: 55 };
     const event = makeEvent([makeRecord(workItem)]);
 
     await handler(event, {} as never, () => {});
 
+    // Verify getFileContent was called for notes/continuity-state.json
+    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
+      { owner: 'test-org', repo: 'the-dark-tower' },
+      'notes/continuity-state.json',
+      'main',
+    );
+
     const [params] = vi.mocked(buildEditorPrompt).mock.calls[0]!;
     expect(params.continuityState.characters[0]?.name).toBe('Roland');
     expect(params.continuityState.worldState).toEqual({ weather: 'dry' });
   });
 
-  it('uses empty continuity state when previous node has no continuityState', async () => {
-    const taskGraphNoContinuity = {
+  it('uses empty continuity state when repo file read fails', async () => {
+    const taskGraphWithChapter2 = {
       ...validTaskGraph,
       nodes: [
         {
@@ -302,7 +311,6 @@ describe('REVIEW_CHAPTER — happy path', () => {
           status: 'MERGED' as const,
           dependencies: [],
           revisionRound: 0,
-          // no continuityState
         },
         {
           nodeId: 'node-2',
@@ -314,12 +322,13 @@ describe('REVIEW_CHAPTER — happy path', () => {
         },
       ],
     };
-    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(taskGraphNoContinuity);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(taskGraphWithChapter2);
 
     mockGitHubClientMethods.getFileContent
       .mockReset()
       .mockResolvedValueOnce(makeFileContent('# Chapter 2 Prose'))
-      .mockResolvedValueOnce(makeFileContent('# Master Outline'));
+      .mockResolvedValueOnce(makeFileContent('# Master Outline'))
+      .mockRejectedValueOnce(new Error('Not Found')); // notes/continuity-state.json fails
 
     const workItem = { type: 'REVIEW_CHAPTER' as const, projectId: 'proj-123', nodeId: 'node-2', prNumber: 55 };
     const event = makeEvent([makeRecord(workItem)]);

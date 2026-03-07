@@ -350,8 +350,8 @@ describe('CONTINUITY_CHECK — happy path', () => {
 // Accumulated continuity state
 // ---------------------------------------------------------------------------
 
-describe('CONTINUITY_CHECK — accumulated continuity state', () => {
-  it('uses the continuity state from the most recent previously merged chapter', async () => {
+describe('CONTINUITY_CHECK — continuity state from repo', () => {
+  it('reads continuity state from notes/continuity-state.json for chapter > 1', async () => {
     const continuityStateChapter1 = {
       characters: [{ name: 'Roland', aliases: [], currentLocation: 'Desert', status: 'alive' as const, lastAppearanceChapter: 1, relationships: [] }],
       timeline: [],
@@ -368,7 +368,6 @@ describe('CONTINUITY_CHECK — accumulated continuity state', () => {
           status: 'MERGED' as const,
           dependencies: [],
           revisionRound: 0,
-          continuityState: JSON.stringify(continuityStateChapter1),
         },
         {
           nodeId: 'node-2',
@@ -377,7 +376,6 @@ describe('CONTINUITY_CHECK — accumulated continuity state', () => {
           status: 'MERGED' as const,
           dependencies: ['node-1'],
           revisionRound: 0,
-          // no continuityState stored yet (check just completed)
         },
       ],
     };
@@ -386,12 +384,20 @@ describe('CONTINUITY_CHECK — accumulated continuity state', () => {
     mockGitHubClientMethods.getFileContent
       .mockReset()
       .mockResolvedValueOnce(makeFileContent('# Chapter 2 Prose'))
-      .mockResolvedValueOnce(makeFileContent('# Character Bible'));
+      .mockResolvedValueOnce(makeFileContent('# Character Bible'))
+      .mockResolvedValueOnce(makeFileContent(JSON.stringify(continuityStateChapter1)));
 
     const workItem = { type: 'CONTINUITY_CHECK' as const, projectId: 'proj-123', nodeId: 'node-2' };
     const event = makeEvent([makeRecord(workItem)]);
 
     await handler(event, {} as never, () => {});
+
+    // Verify getFileContent was called for notes/continuity-state.json
+    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
+      { owner: 'test-org', repo: 'the-dark-tower' },
+      'notes/continuity-state.json',
+      'main',
+    );
 
     const [params] = vi.mocked(buildContinuityCheckerPrompt).mock.calls[0]!;
     expect(params.existingContinuityState.characters[0]?.name).toBe('Roland');
@@ -399,13 +405,7 @@ describe('CONTINUITY_CHECK — accumulated continuity state', () => {
     expect(params.chapterNumber).toBe(2);
   });
 
-  it('accumulates state through multiple merged chapters, using the last one', async () => {
-    const stateChapter1 = {
-      characters: [{ name: 'Roland', aliases: [], currentLocation: 'Desert', status: 'alive' as const, lastAppearanceChapter: 1, relationships: [] }],
-      timeline: [],
-      plotThreads: [],
-      worldState: { weather: 'dry' },
-    };
+  it('reads the latest continuity state from repo for chapter 3', async () => {
     const stateChapter2 = {
       characters: [
         { name: 'Roland', aliases: [], currentLocation: 'Town', status: 'alive' as const, lastAppearanceChapter: 2, relationships: [] },
@@ -425,7 +425,6 @@ describe('CONTINUITY_CHECK — accumulated continuity state', () => {
           status: 'MERGED' as const,
           dependencies: [],
           revisionRound: 0,
-          continuityState: JSON.stringify(stateChapter1),
         },
         {
           nodeId: 'node-2',
@@ -434,7 +433,6 @@ describe('CONTINUITY_CHECK — accumulated continuity state', () => {
           status: 'MERGED' as const,
           dependencies: ['node-1'],
           revisionRound: 0,
-          continuityState: JSON.stringify(stateChapter2),
         },
         {
           nodeId: 'node-3',
@@ -451,7 +449,8 @@ describe('CONTINUITY_CHECK — accumulated continuity state', () => {
     mockGitHubClientMethods.getFileContent
       .mockReset()
       .mockResolvedValueOnce(makeFileContent('# Chapter 3 Prose'))
-      .mockResolvedValueOnce(makeFileContent('# Character Bible'));
+      .mockResolvedValueOnce(makeFileContent('# Character Bible'))
+      .mockResolvedValueOnce(makeFileContent(JSON.stringify(stateChapter2)));
 
     const workItem = { type: 'CONTINUITY_CHECK' as const, projectId: 'proj-123', nodeId: 'node-3' };
     const event = makeEvent([makeRecord(workItem)]);
@@ -459,13 +458,12 @@ describe('CONTINUITY_CHECK — accumulated continuity state', () => {
     await handler(event, {} as never, () => {});
 
     const [params] = vi.mocked(buildContinuityCheckerPrompt).mock.calls[0]!;
-    // Should have state from chapter 2 (most recent merged)
     expect(params.existingContinuityState.characters).toHaveLength(2);
     expect(params.existingContinuityState.worldState).toEqual({ weather: 'cloudy' });
   });
 
-  it('uses empty state when no previous merged chapters have continuity state', async () => {
-    const taskGraphNoContinuity = {
+  it('uses empty state when repo file read fails for chapter > 1', async () => {
+    const taskGraphChapter2 = {
       ...validTaskGraph,
       nodes: [
         {
@@ -475,7 +473,6 @@ describe('CONTINUITY_CHECK — accumulated continuity state', () => {
           status: 'MERGED' as const,
           dependencies: [],
           revisionRound: 0,
-          // no continuityState
         },
         {
           nodeId: 'node-2',
@@ -487,110 +484,13 @@ describe('CONTINUITY_CHECK — accumulated continuity state', () => {
         },
       ],
     };
-    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(taskGraphNoContinuity);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(taskGraphChapter2);
 
     mockGitHubClientMethods.getFileContent
       .mockReset()
       .mockResolvedValueOnce(makeFileContent('# Chapter 2 Prose'))
-      .mockResolvedValueOnce(makeFileContent('# Character Bible'));
-
-    const workItem = { type: 'CONTINUITY_CHECK' as const, projectId: 'proj-123', nodeId: 'node-2' };
-    const event = makeEvent([makeRecord(workItem)]);
-
-    await handler(event, {} as never, () => {});
-
-    const [params] = vi.mocked(buildContinuityCheckerPrompt).mock.calls[0]!;
-    expect(params.existingContinuityState).toEqual({
-      characters: [],
-      timeline: [],
-      plotThreads: [],
-      worldState: {},
-    });
-  });
-
-  it('skips nodes with invalid continuity state JSON and continues to the next', async () => {
-    const validState = {
-      characters: [{ name: 'Roland', aliases: [], currentLocation: 'Desert', status: 'alive' as const, lastAppearanceChapter: 2, relationships: [] }],
-      timeline: [],
-      plotThreads: [],
-      worldState: {},
-    };
-    const taskGraph = {
-      ...validTaskGraph,
-      nodes: [
-        {
-          nodeId: 'node-1',
-          chapterNumber: 1,
-          title: 'Chapter 1',
-          status: 'MERGED' as const,
-          dependencies: [],
-          revisionRound: 0,
-          continuityState: 'not-valid-json',
-        },
-        {
-          nodeId: 'node-2',
-          chapterNumber: 2,
-          title: 'Chapter 2',
-          status: 'MERGED' as const,
-          dependencies: ['node-1'],
-          revisionRound: 0,
-          continuityState: JSON.stringify(validState),
-        },
-        {
-          nodeId: 'node-3',
-          chapterNumber: 3,
-          title: 'Chapter 3',
-          status: 'MERGED' as const,
-          dependencies: ['node-2'],
-          revisionRound: 0,
-        },
-      ],
-    };
-    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(taskGraph);
-
-    mockGitHubClientMethods.getFileContent
-      .mockReset()
-      .mockResolvedValueOnce(makeFileContent('# Chapter 3 Prose'))
-      .mockResolvedValueOnce(makeFileContent('# Character Bible'));
-
-    const workItem = { type: 'CONTINUITY_CHECK' as const, projectId: 'proj-123', nodeId: 'node-3' };
-    const event = makeEvent([makeRecord(workItem)]);
-
-    await handler(event, {} as never, () => {});
-
-    const [params] = vi.mocked(buildContinuityCheckerPrompt).mock.calls[0]!;
-    expect(params.existingContinuityState.characters[0]?.name).toBe('Roland');
-  });
-
-  it('ignores non-MERGED previous nodes when building accumulated state', async () => {
-    const taskGraph = {
-      ...validTaskGraph,
-      nodes: [
-        {
-          nodeId: 'node-1',
-          chapterNumber: 1,
-          title: 'Chapter 1',
-          status: 'PENDING' as const,
-          dependencies: [],
-          revisionRound: 0,
-          continuityState: JSON.stringify({ characters: [{ name: 'Should not appear', aliases: [], currentLocation: '', status: 'alive' as const, lastAppearanceChapter: 1, relationships: [] }], timeline: [], plotThreads: [], worldState: {} }),
-        },
-        {
-          nodeId: 'node-2',
-          chapterNumber: 2,
-          title: 'Chapter 2',
-          status: 'MERGED' as const,
-          dependencies: [],
-          revisionRound: 0,
-        },
-      ],
-    };
-    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(taskGraph);
-
-    mockGitHubClientMethods.getFileContent
-      .mockReset()
-      .mockResolvedValueOnce(makeFileContent('# Chapter 2 Prose'))
-      .mockResolvedValueOnce(makeFileContent('# Character Bible'));
+      .mockResolvedValueOnce(makeFileContent('# Character Bible'))
+      .mockRejectedValueOnce(new Error('Not Found')); // notes/continuity-state.json fails
 
     const workItem = { type: 'CONTINUITY_CHECK' as const, projectId: 'proj-123', nodeId: 'node-2' };
     const event = makeEvent([makeRecord(workItem)]);

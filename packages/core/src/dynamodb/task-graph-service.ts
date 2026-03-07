@@ -77,31 +77,6 @@ export class TaskGraphService {
     );
   }
 
-  async updateNodeContinuityState(
-    projectId: string,
-    version: number,
-    nodeId: string,
-    continuityState: string,
-  ): Promise<void> {
-    const graph = await this._getByVersion(projectId, version);
-    if (graph === undefined) {
-      throw new Error(`TaskGraph not found: projectId=${projectId} version=${version}`);
-    }
-
-    const nodes = graph.nodes.map((n) =>
-      n.nodeId === nodeId ? { ...n, continuityState } : n,
-    );
-
-    await this.client.send(
-      new UpdateCommand({
-        TableName: this.tableName,
-        Key: { projectId, version },
-        UpdateExpression: 'SET nodes = :nodes',
-        ExpressionAttributeValues: { ':nodes': nodes },
-      }),
-    );
-  }
-
   async updateNodesWithIssueNumbers(
     projectId: string,
     version: number,

@@ -114,21 +114,6 @@ export class MockTaskGraphService {
     });
   }
 
-  async updateNodeContinuityState(
-    projectId: string,
-    version: number,
-    nodeId: string,
-    continuityState: string,
-  ): Promise<void> {
-    const graph = store.taskGraphsByProjectVersion.get(projectId)?.get(version);
-    if (!graph) {
-      throw new Error(`TaskGraph not found: projectId=${projectId} version=${version}`);
-    }
-    graph.nodes = graph.nodes.map((n) =>
-      n.nodeId === nodeId ? { ...n, continuityState } : n,
-    );
-  }
-
   async updateNodesWithIssueNumbers(
     projectId: string,
     version: number,
