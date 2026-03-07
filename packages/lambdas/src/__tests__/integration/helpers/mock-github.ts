@@ -67,7 +67,7 @@ export const fileContents: Map<string, string> = new Map([
       batches: [{ batchId: 'batch-1', chapterIds: ['chapter-01'], prerequisiteBatches: [] }],
     }),
   ],
-  ['continuity/state.json', JSON.stringify({ characters: [], timeline: [], plotThreads: [], worldState: {} })],
+  ['notes/continuity-state.json', JSON.stringify({ characters: [], timeline: [], plotThreads: [], worldState: {} })],
 ]);
 
 let _issueCounter = 100;

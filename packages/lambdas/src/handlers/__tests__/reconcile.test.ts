@@ -725,13 +725,13 @@ describe('RECONCILE — continuity-checker success', () => {
     mockGitHubClientMethods.getFileContent.mockResolvedValue(makeFileContent(continuityState));
   });
 
-  it('fetches continuity/state.json from the repo', async () => {
+  it('fetches notes/continuity-state.json from the repo', async () => {
     const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
     await handler(makeEvent([makeRecord(workItem)]));
 
     expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
       { owner: 'test-org', repo: 'the-dark-tower' },
-      'continuity/state.json',
+      'notes/continuity-state.json',
       'main',
     );
   });

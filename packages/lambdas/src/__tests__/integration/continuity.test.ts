@@ -80,7 +80,7 @@ beforeEach(() => {
 
   fileContents.set('manuscript/chapter-01.md', MOCK_CHAPTER_CONTENT);
   fileContents.set('manuscript/chapter-02.md', MOCK_CHAPTER_CONTENT);
-  fileContents.set('continuity/state.json', MOCK_CONTINUITY_STATE);
+  fileContents.set('notes/continuity-state.json', MOCK_CONTINUITY_STATE);
 });
 
 describe('Continuity state propagation', () => {

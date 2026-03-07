@@ -457,7 +457,7 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
       const nodeId = agentRun.nodeId;
       if (!nodeId) throw new Error(`Continuity-checker run ${runId} missing nodeId`);
 
-      const stateFile = await github.getFileContent(repo, 'continuity/state.json', 'main');
+      const stateFile = await github.getFileContent(repo, 'notes/continuity-state.json', 'main');
       const stateContent = Buffer.from(stateFile.content, 'base64').toString('utf-8');
 
       const taskGraph = await taskGraphService.getLatest(projectId);
