@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import type { WorkerEnv, WorkerModule } from './types.js';
 import { exec, spawn } from './exec.js';
@@ -114,11 +115,18 @@ export function decodeSystemPrompt(base64Prompt: string): string {
 }
 
 export function runClaude(systemPrompt: string, cwd: string): number {
+  // Write the prompt to a temp file and pipe it via stdin to avoid E2BIG
+  // when the prompt + environment variables exceed the OS argument-list
+  // limit (~128 KB stack-size dependent).
+  const promptFile = join(cwd, '.claude-prompt.txt');
+  writeFileSync(promptFile, systemPrompt, 'utf-8');
+
   const model = process.env['CLAUDE_MODEL'] ?? 'claude-opus-4-6';
-  return spawn('claude', ['-p', systemPrompt, '--dangerously-skip-permissions', '--model', model], {
-    cwd,
-    env: { ...process.env },
-  });
+  return spawn(
+    'sh',
+    ['-c', `cat "${promptFile}" | claude -p --dangerously-skip-permissions --model ${model}`],
+    { cwd, env: { ...process.env } },
+  );
 }
 
 export async function main(): Promise<void> {

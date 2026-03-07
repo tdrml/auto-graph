@@ -9,6 +9,14 @@ vi.mock('node:child_process', () => ({
   spawnSync: vi.fn().mockReturnValue({ status: 0 }),
 }));
 
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  return {
+    ...actual,
+    writeFileSync: vi.fn(),
+  };
+});
+
 const { mockGetByRun, mockCreateDynamoClient, MockTaskOutputService, mockTaskOutputServiceInstance } = vi.hoisted(() => {
   const mockGetByRun = vi.fn();
   const mockTaskOutputServiceInstance = { getByRun: mockGetByRun };
@@ -53,6 +61,7 @@ vi.mock('../workers/continuity-checker.js', () => ({
 }));
 
 import { spawnSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { exec, spawn } from '../exec.js';
 import {
   parseEnv,
@@ -285,12 +294,17 @@ describe('decodeSystemPrompt', () => {
 // ---------------------------------------------------------------------------
 
 describe('runClaude', () => {
-  it('spawns the claude process with the system prompt', () => {
+  it('writes prompt to file and pipes to claude via stdin', () => {
     vi.mocked(spawn).mockReturnValue(0);
     const exitCode = runClaude('my prompt', '/tmp/repo');
+    expect(vi.mocked(writeFileSync)).toHaveBeenCalledWith(
+      '/tmp/repo/.claude-prompt.txt',
+      'my prompt',
+      'utf-8',
+    );
     expect(vi.mocked(spawn)).toHaveBeenCalledWith(
-      'claude',
-      ['-p', 'my prompt', '--dangerously-skip-permissions', '--model', 'claude-opus-4-6'],
+      'sh',
+      ['-c', 'cat "/tmp/repo/.claude-prompt.txt" | claude -p --dangerously-skip-permissions --model claude-opus-4-6'],
       expect.objectContaining({ cwd: '/tmp/repo' }),
     );
     expect(exitCode).toBe(0);
