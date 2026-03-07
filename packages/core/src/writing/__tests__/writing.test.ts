@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   mergeContinuityState,
+  pruneContinuityState,
   validateWordCount,
   parseChapterMarkdown,
   assembleManuscript,
@@ -153,6 +154,78 @@ describe('mergeContinuityState', () => {
     expect(result.timeline).toHaveLength(1);
     expect(result.plotThreads).toHaveLength(1);
     expect(result.worldState).toEqual({ weather: 'sunny' });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// pruneContinuityState
+// ---------------------------------------------------------------------------
+
+describe('pruneContinuityState', () => {
+  const largeContinuity: ContinuityState = {
+    characters: baseContinuity.characters,
+    timeline: Array.from({ length: 20 }, (_, i) => ({
+      chapterNumber: i + 1,
+      events: [`Event A in ch${i + 1}`, `Event B in ch${i + 1}`],
+    })),
+    plotThreads: [
+      {
+        threadId: 'thread-1',
+        title: 'The Quest',
+        status: 'open',
+        introducedChapter: 1,
+        lastMentionedChapter: 20,
+        keyEvents: Array.from({ length: 20 }, (_, i) => `Key event ch${i + 1}`),
+      },
+    ],
+    worldState: { weather: 'stormy', season: 'winter' },
+  };
+
+  it('keeps only last N timeline entries', () => {
+    const pruned = pruneContinuityState(largeContinuity, 5);
+    expect(pruned.timeline).toHaveLength(5);
+    expect(pruned.timeline[0]!.chapterNumber).toBe(16);
+    expect(pruned.timeline[4]!.chapterNumber).toBe(20);
+  });
+
+  it('truncates keyEvents per plot thread to last N', () => {
+    const pruned = pruneContinuityState(largeContinuity, 5);
+    expect(pruned.plotThreads[0]!.keyEvents).toHaveLength(5);
+    expect(pruned.plotThreads[0]!.keyEvents[0]).toBe('Key event ch16');
+  });
+
+  it('preserves all characters', () => {
+    const pruned = pruneContinuityState(largeContinuity, 5);
+    expect(pruned.characters).toEqual(largeContinuity.characters);
+  });
+
+  it('preserves all worldState', () => {
+    const pruned = pruneContinuityState(largeContinuity, 5);
+    expect(pruned.worldState).toEqual(largeContinuity.worldState);
+  });
+
+  it('preserves plot thread metadata (status, title, etc.)', () => {
+    const pruned = pruneContinuityState(largeContinuity, 5);
+    expect(pruned.plotThreads[0]!.threadId).toBe('thread-1');
+    expect(pruned.plotThreads[0]!.status).toBe('open');
+    expect(pruned.plotThreads[0]!.lastMentionedChapter).toBe(20);
+  });
+
+  it('does not mutate the original state', () => {
+    const original = JSON.parse(JSON.stringify(largeContinuity));
+    pruneContinuityState(largeContinuity, 3);
+    expect(largeContinuity).toEqual(original);
+  });
+
+  it('handles state smaller than window size', () => {
+    const pruned = pruneContinuityState(baseContinuity, 10);
+    expect(pruned.timeline).toHaveLength(1);
+    expect(pruned.plotThreads[0]!.keyEvents).toHaveLength(1);
+  });
+
+  it('defaults to window size 5', () => {
+    const pruned = pruneContinuityState(largeContinuity);
+    expect(pruned.timeline).toHaveLength(5);
   });
 });
 

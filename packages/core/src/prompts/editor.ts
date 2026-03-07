@@ -1,5 +1,6 @@
 import type { ContinuityState } from '../writing/types.js';
 import type { Style } from '../config/types.js';
+import { pruneContinuityState } from '../writing/continuity.js';
 import { buildSharedPreamble } from './shared.js';
 
 export interface EditorPromptParams {
@@ -13,6 +14,7 @@ export interface EditorPromptParams {
 
 export function buildEditorPrompt(params: EditorPromptParams): string {
   const { chapterContent, chapterOutline, style, wordCountTarget, continuityState, prNumber } = params;
+  const prunedState = pruneContinuityState(continuityState);
 
   return `# Editor Agent — System Prompt
 
@@ -36,7 +38,7 @@ ${chapterOutline}
 ### Continuity State
 
 \`\`\`json
-${JSON.stringify(continuityState, null, 2)}
+${JSON.stringify(prunedState, null, 2)}
 \`\`\`
 
 ### Chapter Content to Review

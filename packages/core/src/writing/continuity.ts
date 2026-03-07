@@ -47,6 +47,31 @@ function mergePlotThreads(existing: PlotThread[], updates: PlotThread[]): PlotTh
   return result;
 }
 
+/**
+ * Prune a ContinuityState for inclusion in prompts. The full state is kept in
+ * the repo; this produces a smaller version that retains only the information
+ * most relevant to the current chapter, preventing prompt size from growing
+ * unboundedly.
+ *
+ * - timeline: keep only the last `windowSize` entries
+ * - plotThreads: keep all threads but truncate keyEvents to last `windowSize`
+ * - characters & worldState: kept in full (already bounded)
+ */
+export function pruneContinuityState(
+  state: ContinuityState,
+  windowSize = 5,
+): ContinuityState {
+  return {
+    characters: state.characters,
+    timeline: state.timeline.slice(-windowSize),
+    plotThreads: state.plotThreads.map((thread) => ({
+      ...thread,
+      keyEvents: (thread.keyEvents ?? []).slice(-windowSize),
+    })),
+    worldState: state.worldState,
+  };
+}
+
 export function mergeContinuityState(
   existing: ContinuityState,
   update: Partial<ContinuityState>,

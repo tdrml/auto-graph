@@ -9,7 +9,7 @@ export type {
   StyleIssue,
 } from './types.js';
 
-export { mergeContinuityState } from './continuity.js';
+export { mergeContinuityState, pruneContinuityState } from './continuity.js';
 export { validateWordCount } from './word-count.js';
 export type { ParsedChapter } from './markdown.js';
 export { parseChapterMarkdown, assembleManuscript } from './markdown.js';

@@ -1,4 +1,5 @@
 import type { ContinuityState } from '../writing/types.js';
+import { pruneContinuityState } from '../writing/continuity.js';
 import { buildSharedPreamble } from './shared.js';
 
 export interface ContinuityCheckerPromptParams {
@@ -10,6 +11,7 @@ export interface ContinuityCheckerPromptParams {
 
 export function buildContinuityCheckerPrompt(params: ContinuityCheckerPromptParams): string {
   const { chapterContent, chapterNumber, existingContinuityState, characterBible } = params;
+  const prunedState = pruneContinuityState(existingContinuityState);
 
   return `# Continuity-Checker Agent — System Prompt
 
@@ -25,10 +27,10 @@ ${buildSharedPreamble()}
 ${chapterContent}
 \`\`\`
 
-### Existing Continuity State (before this chapter)
+### Existing Continuity State (recent window, before this chapter)
 
 \`\`\`json
-${JSON.stringify(existingContinuityState, null, 2)}
+${JSON.stringify(prunedState, null, 2)}
 \`\`\`
 
 ### Character Bible
@@ -54,7 +56,9 @@ Record each issue you find with:
 
 ### Step 2 — Updated ContinuityState
 
-Produce an updated \`ContinuityState\` JSON object that reflects the events of Chapter ${chapterNumber}. The updated state must:
+**Important**: The continuity state above is a recent window (last 5 chapters of timeline/events) provided for quick reference. The full state is in \`notes/continuity-state.json\` in your working directory. Read that file to get the complete state before producing your update.
+
+Produce an updated \`ContinuityState\` JSON object that reflects the events of Chapter ${chapterNumber}. The updated state must include **all** existing entries (not just the windowed subset above) plus your additions. Specifically:
 
 - Update any characters whose status, location, or last-appearance chapter changed in this chapter
 - Add new characters introduced in this chapter
