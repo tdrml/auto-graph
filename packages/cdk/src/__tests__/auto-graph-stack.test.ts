@@ -103,8 +103,8 @@ describe('AutoGraphStack', () => {
   });
 
   describe('SQS queues', () => {
-    it('creates 26 FIFO queues (13 work queues + 13 DLQs)', () => {
-      template.resourceCountIs('AWS::SQS::Queue', 26);
+    it('creates 36 FIFO queues (18 work queues + 18 DLQs)', () => {
+      template.resourceCountIs('AWS::SQS::Queue', 36);
     });
 
     it('creates per-type work queues with correct properties', () => {
@@ -218,8 +218,8 @@ describe('AutoGraphStack', () => {
   });
 
   describe('ECS Task Definitions', () => {
-    it('creates exactly 6 Fargate task definitions', () => {
-      template.resourceCountIs('AWS::ECS::TaskDefinition', 6);
+    it('creates exactly 8 Fargate task definitions', () => {
+      template.resourceCountIs('AWS::ECS::TaskDefinition', 8);
     });
 
     it('creates outliner task def with 1 vCPU / 4 GB', () => {
@@ -276,11 +276,29 @@ describe('AutoGraphStack', () => {
         RequiresCompatibilities: ['FARGATE'],
       });
     });
+
+    it('creates refiner task def with 0.5 vCPU / 2 GB', () => {
+      template.hasResourceProperties('AWS::ECS::TaskDefinition', {
+        Family: 'test-refiner',
+        Cpu: '512',
+        Memory: '2048',
+        RequiresCompatibilities: ['FARGATE'],
+      });
+    });
+
+    it('creates issue-editor task def with 1 vCPU / 4 GB', () => {
+      template.hasResourceProperties('AWS::ECS::TaskDefinition', {
+        Family: 'test-issue-editor',
+        Cpu: '1024',
+        Memory: '4096',
+        RequiresCompatibilities: ['FARGATE'],
+      });
+    });
   });
 
   describe('Lambda functions', () => {
-    it('creates 15 Lambda functions', () => {
-      template.resourceCountIs('AWS::Lambda::Function', 15);
+    it('creates 20 Lambda functions', () => {
+      template.resourceCountIs('AWS::Lambda::Function', 20);
     });
 
     it('webhook-handler has correct runtime and memory', () => {
@@ -301,8 +319,8 @@ describe('AutoGraphStack', () => {
       });
     });
 
-    it('creates 13 SQS event source mappings (one per handler)', () => {
-      template.resourceCountIs('AWS::Lambda::EventSourceMapping', 13);
+    it('creates 18 SQS event source mappings (one per handler)', () => {
+      template.resourceCountIs('AWS::Lambda::EventSourceMapping', 18);
     });
 
     it('SQS event sources use batch size 1', () => {

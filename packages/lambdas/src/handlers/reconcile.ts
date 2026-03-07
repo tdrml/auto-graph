@@ -162,33 +162,65 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
       errorMessage,
     });
 
-    const project = await projectService.get(projectId);
-    if (project) {
-      await repoLockService.release(project.repoName);
+    const isAdHocEditFailure = projectId.startsWith('adhoc:');
 
-      if (agentRun.nodeId !== undefined) {
-        const taskGraph = await taskGraphService.getLatest(projectId);
-        if (taskGraph) {
-          await taskGraphService.updateNodeStatus(
-            projectId,
-            taskGraph.version,
-            agentRun.nodeId,
-            'FAILED',
-          );
+    if (isAdHocEditFailure) {
+      // Release repo lock for ad hoc edits
+      const repoFullName = projectId.slice('adhoc:'.length);
+      const adHocRepoName = repoFullName.slice(repoFullName.indexOf('/') + 1);
+      await repoLockService.release(adHocRepoName);
 
-          const node = taskGraph.nodes.find((n) => n.nodeId === agentRun.nodeId);
-          if (node?.issueNumber !== undefined) {
-            const github = createGitHubClient(config.GITHUB_TOKEN, logger);
-            const repo = { owner: config.GITHUB_ORG, repo: project.repoName };
-            const commentBody = [
-              `## Task Failed`,
-              '',
-              `The \`${agentRun.workerType}\` agent run \`${runId}\` failed.`,
-              '',
-              `**Exit code**: ${exitCode}`,
-              `**Error**: ${errorMessage}`,
-            ].join('\n');
-            await github.addPRComment(repo, node.issueNumber, commentBody);
+      // Post failure comment on the issue if we have an issue number
+      if (agentRun.nodeId) {
+        const issueNumber = parseInt(agentRun.nodeId.replace('issue-', ''), 10);
+        if (!isNaN(issueNumber)) {
+          const adHocOwner = repoFullName.slice(0, repoFullName.indexOf('/'));
+          const github = createGitHubClient(config.GITHUB_TOKEN, logger);
+          const adHocRepo = { owner: adHocOwner, repo: adHocRepoName };
+          const commentBody = [
+            `## Task Failed`,
+            '',
+            `The \`${agentRun.workerType}\` agent run \`${runId}\` failed.`,
+            '',
+            `**Exit code**: ${exitCode}`,
+            `**Error**: ${errorMessage}`,
+          ].join('\n');
+          try {
+            await github.addPRComment(adHocRepo, issueNumber, commentBody);
+          } catch {
+            logger.warn('Failed to post failure comment on issue', { issueNumber });
+          }
+        }
+      }
+    } else {
+      const project = await projectService.get(projectId);
+      if (project) {
+        await repoLockService.release(project.repoName);
+
+        if (agentRun.nodeId !== undefined) {
+          const taskGraph = await taskGraphService.getLatest(projectId);
+          if (taskGraph) {
+            await taskGraphService.updateNodeStatus(
+              projectId,
+              taskGraph.version,
+              agentRun.nodeId,
+              'FAILED',
+            );
+
+            const node = taskGraph.nodes.find((n) => n.nodeId === agentRun.nodeId);
+            if (node?.issueNumber !== undefined) {
+              const github = createGitHubClient(config.GITHUB_TOKEN, logger);
+              const repo = { owner: config.GITHUB_ORG, repo: project.repoName };
+              const commentBody = [
+                `## Task Failed`,
+                '',
+                `The \`${agentRun.workerType}\` agent run \`${runId}\` failed.`,
+                '',
+                `**Exit code**: ${exitCode}`,
+                `**Error**: ${errorMessage}`,
+              ].join('\n');
+              await github.addPRComment(repo, node.issueNumber, commentBody);
+            }
           }
         }
       }
@@ -207,6 +239,178 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
     exitCode: 0,
   });
 
+  const isAdHocEdit = projectId.startsWith('adhoc:');
+
+  // ---------------------------------------------------------------------------
+  // Ad hoc edit workflow (refine+edit)
+  // ---------------------------------------------------------------------------
+  if (isAdHocEdit) {
+    const repoFullName = projectId.slice('adhoc:'.length);
+    const slashIdx = repoFullName.indexOf('/');
+    const adHocOwner = repoFullName.slice(0, slashIdx);
+    const adHocRepoName = repoFullName.slice(slashIdx + 1);
+    const issueNumber = agentRun.nodeId
+      ? parseInt(agentRun.nodeId.replace('issue-', ''), 10)
+      : 0;
+
+    const github = createGitHubClient(config.GITHUB_TOKEN, logger);
+    const adHocRepo = { owner: adHocOwner, repo: adHocRepoName };
+
+    switch (agentRun.workerType) {
+      case 'refiner': {
+        // Refiner's finalize() already updated the issue and added the `edit` label.
+        // The webhook will pick up the `edit` label and enqueue EDIT_ISSUE.
+        logger.info('Refiner succeeded', { runId, repoFullName, issueNumber });
+        break;
+      }
+
+      case 'issue-editor': {
+        await repoLockService.release(adHocRepoName);
+
+        const branchName = `edit/issue-${issueNumber}`;
+        const prs = await github.listPullRequests(adHocRepo, branchName);
+        if (prs.length === 0) {
+          throw new Error(`No open PR found for branch: ${branchName}`);
+        }
+        const pr = prs[0]!;
+
+        await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+          type: 'REVIEW_EDIT',
+          repoOwner: adHocOwner,
+          repoName: adHocRepoName,
+          issueNumber,
+          prNumber: pr.number,
+          branchName,
+        });
+
+        logger.info('Issue editor succeeded, enqueued REVIEW_EDIT', {
+          runId,
+          repoFullName,
+          issueNumber,
+          prNumber: pr.number,
+        });
+        break;
+      }
+
+      case 'edit-reviewer': {
+        const branchName = `edit/issue-${issueNumber}`;
+        const prs = await github.listPullRequests(adHocRepo, branchName);
+        if (prs.length === 0) {
+          throw new Error(`No open PR found for branch: ${branchName}`);
+        }
+        const pr = prs[0]!;
+
+        const reviews = await github.listPRReviews(adHocRepo, pr.number);
+
+        // Detect verdict from reviews (same logic as editor reconcile)
+        let effectiveVerdict: 'APPROVED' | 'CHANGES_REQUESTED' | undefined;
+        const actionableReviews = reviews.filter(
+          (r) => r.state === 'APPROVED' || r.state === 'CHANGES_REQUESTED',
+        );
+        const latestReview = actionableReviews[actionableReviews.length - 1];
+
+        if (latestReview) {
+          effectiveVerdict = latestReview.state as 'APPROVED' | 'CHANGES_REQUESTED';
+        } else {
+          const commentedReviews = reviews
+            .filter((r) => r.state === 'COMMENTED' && r.body)
+            .reverse();
+          for (const cr of commentedReviews) {
+            if (cr.body.includes('VERDICT: APPROVE')) {
+              effectiveVerdict = 'APPROVED';
+              break;
+            }
+            if (cr.body.includes('VERDICT: REQUEST_CHANGES')) {
+              effectiveVerdict = 'CHANGES_REQUESTED';
+              break;
+            }
+          }
+        }
+
+        if (effectiveVerdict === 'APPROVED') {
+          await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+            type: 'MERGE_EDIT',
+            repoOwner: adHocOwner,
+            repoName: adHocRepoName,
+            issueNumber,
+            prNumber: pr.number,
+          });
+          logger.info('Edit reviewer approved, enqueued MERGE_EDIT', {
+            runId,
+            repoFullName,
+            issueNumber,
+            prNumber: pr.number,
+          });
+        } else {
+          const latestCommented = reviews
+            .filter((r) => r.state === 'COMMENTED' && r.body && r.body.includes('VERDICT:'))
+            .pop();
+          const reviewBody = latestReview?.body ?? latestCommented?.body;
+          const reviewComments =
+            reviewBody && reviewBody.length > 0
+              ? reviewBody
+              : 'Changes requested by edit review.';
+
+          await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+            type: 'REVISE_EDIT',
+            repoOwner: adHocOwner,
+            repoName: adHocRepoName,
+            issueNumber,
+            prNumber: pr.number,
+            branchName,
+            reviewComments,
+            revisionRound: 1,
+          });
+          logger.info('Edit reviewer requested changes, enqueued REVISE_EDIT', {
+            runId,
+            repoFullName,
+            issueNumber,
+            prNumber: pr.number,
+          });
+        }
+        break;
+      }
+
+      case 'edit-reviser': {
+        await repoLockService.release(adHocRepoName);
+
+        const branchName = `edit/issue-${issueNumber}`;
+        const prs = await github.listPullRequests(adHocRepo, branchName);
+        if (prs.length === 0) {
+          throw new Error(`No open PR found for branch: ${branchName}`);
+        }
+        const pr = prs[0]!;
+
+        await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+          type: 'REVIEW_EDIT',
+          repoOwner: adHocOwner,
+          repoName: adHocRepoName,
+          issueNumber,
+          prNumber: pr.number,
+          branchName,
+        });
+
+        logger.info('Edit reviser succeeded, enqueued REVIEW_EDIT', {
+          runId,
+          repoFullName,
+          issueNumber,
+          prNumber: pr.number,
+        });
+        break;
+      }
+    }
+
+    logger.info('Reconcile complete (ad hoc edit)', {
+      projectId,
+      runId,
+      workerType: agentRun.workerType,
+    });
+    return;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Standard pipeline workflow
+  // ---------------------------------------------------------------------------
   const project = await projectService.get(projectId);
   if (!project) {
     throw new Error(`Project not found: ${projectId}`);

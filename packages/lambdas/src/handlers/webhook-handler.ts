@@ -21,6 +21,12 @@ function extractLabel(labels: GitHubLabel[], prefix: string): string | undefined
   return label?.name.slice(prefix.length + 1);
 }
 
+interface RepositoryPayload {
+  name: string;
+  full_name: string;
+  owner: { login: string };
+}
+
 interface IssuePayload {
   action: string;
   label?: GitHubLabel;
@@ -29,6 +35,7 @@ interface IssuePayload {
     body: string | null;
     labels: GitHubLabel[];
   };
+  repository: RepositoryPayload;
 }
 
 interface PullRequestReviewPayload {
@@ -41,6 +48,7 @@ interface PullRequestReviewPayload {
     number: number;
     labels: GitHubLabel[];
   };
+  repository: RepositoryPayload;
 }
 
 interface PullRequestPayload {
@@ -56,15 +64,41 @@ async function handleIssueEvent(
   payload: IssuePayload,
   queueUrlPrefix: string,
 ): Promise<APIGatewayProxyResult> {
-  // Only trigger on the 'labeled' action when the 'kickoff' label is added.
-  // The 'opened' action fires before labels are attached (GitHub race condition),
-  // while 'labeled' reliably includes the label even when created atomically
-  // via `gh issue create --label kickoff`.
-  if (payload.action !== 'labeled' || payload.label?.name !== 'kickoff') {
+  if (payload.action !== 'labeled' || !payload.label?.name) {
     return success({});
   }
 
+  const labelName = payload.label.name;
   const { issue } = payload;
+
+  // Ad hoc refine+edit workflow: triggered by 'refine' or 'edit' labels on any book repo
+  if (labelName === 'refine' || labelName === 'edit') {
+    const repoOwner = payload.repository.owner.login;
+    const repoName = payload.repository.name;
+
+    if (labelName === 'refine') {
+      await enqueue(queueUrlPrefix, {
+        type: 'REFINE_ISSUE',
+        repoOwner,
+        repoName,
+        issueNumber: issue.number,
+      });
+    } else {
+      await enqueue(queueUrlPrefix, {
+        type: 'EDIT_ISSUE',
+        repoOwner,
+        repoName,
+        issueNumber: issue.number,
+      });
+    }
+
+    return accepted({});
+  }
+
+  // Pipeline kickoff workflow
+  if (labelName !== 'kickoff') {
+    return success({});
+  }
 
   const issueBody = issue.body ?? '';
 
@@ -106,6 +140,53 @@ async function handlePullRequestReviewEvent(
   }
 
   const { review, pull_request: pr } = payload;
+
+  // Check for ad hoc edit PRs (edit-issue:{number} label)
+  const editIssueLabel = extractLabel(pr.labels, 'edit-issue');
+  if (editIssueLabel) {
+    const issueNumber = parseInt(editIssueLabel, 10);
+    if (isNaN(issueNumber)) {
+      return badRequest('Invalid edit-issue label format');
+    }
+
+    const repoOwner = payload.repository.owner.login;
+    const repoName = payload.repository.name;
+
+    if (review.state === 'approved') {
+      await enqueue(queueUrlPrefix, {
+        type: 'MERGE_EDIT',
+        repoOwner,
+        repoName,
+        issueNumber,
+        prNumber: pr.number,
+      });
+      return success({});
+    }
+
+    if (review.state === 'changes_requested') {
+      const branchName = `edit/issue-${issueNumber}`;
+      const revisionLabel = pr.labels.find((l) => l.name.startsWith('revision:'));
+      const revisionRound = revisionLabel
+        ? (parseInt(revisionLabel.name.slice('revision:'.length), 10) || 1)
+        : 1;
+
+      await enqueue(queueUrlPrefix, {
+        type: 'REVISE_EDIT',
+        repoOwner,
+        repoName,
+        issueNumber,
+        prNumber: pr.number,
+        branchName,
+        reviewComments: review.body ?? '',
+        revisionRound,
+      });
+      return success({});
+    }
+
+    return success({});
+  }
+
+  // Standard chapter PR review
   const projectId = extractLabel(pr.labels, 'project');
   const nodeId = extractLabel(pr.labels, 'chapter');
 

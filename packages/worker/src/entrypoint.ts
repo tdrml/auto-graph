@@ -75,6 +75,10 @@ export async function loadWorker(workerType: string): Promise<WorkerModule> {
     reviser: () => import('./workers/reviser.js') as Promise<WorkerModule>,
     'continuity-checker': () =>
       import('./workers/continuity-checker.js') as Promise<WorkerModule>,
+    refiner: () => import('./workers/refiner.js') as Promise<WorkerModule>,
+    'issue-editor': () => import('./workers/issue-editor.js') as Promise<WorkerModule>,
+    'edit-reviewer': () => import('./workers/edit-reviewer.js') as Promise<WorkerModule>,
+    'edit-reviser': () => import('./workers/edit-reviser.js') as Promise<WorkerModule>,
   };
 
   const loader = loaders[workerType];

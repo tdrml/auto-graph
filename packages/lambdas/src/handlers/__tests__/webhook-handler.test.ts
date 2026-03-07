@@ -437,6 +437,141 @@ describe('pull_request event — merged', () => {
 });
 
 // ---------------------------------------------------------------------------
+// issues event — refine+edit workflow
+// ---------------------------------------------------------------------------
+
+describe('issues event — refine label', () => {
+  it('enqueues REFINE_ISSUE and returns 202 when refine label is added', async () => {
+    const payload = {
+      action: 'labeled',
+      label: { name: 'refine' },
+      issue: {
+        number: 5,
+        body: 'Fix the timeline inconsistency in chapter 3',
+        labels: [{ name: 'refine' }],
+      },
+      repository: {
+        name: 'the-house-knows',
+        full_name: 'tdrml/the-house-knows',
+        owner: { login: 'tdrml' },
+      },
+    };
+    const event = makeEvent('issues', payload);
+    const result = await handler(event, {} as never, () => {});
+
+    expect(result?.statusCode).toBe(202);
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    const [, calledItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(calledItem.type).toBe('REFINE_ISSUE');
+    if (calledItem.type === 'REFINE_ISSUE') {
+      expect(calledItem.repoOwner).toBe('tdrml');
+      expect(calledItem.repoName).toBe('the-house-knows');
+      expect(calledItem.issueNumber).toBe(5);
+    }
+  });
+});
+
+describe('issues event — edit label', () => {
+  it('enqueues EDIT_ISSUE and returns 202 when edit label is added', async () => {
+    const payload = {
+      action: 'labeled',
+      label: { name: 'edit' },
+      issue: {
+        number: 5,
+        body: 'Refined issue body with detailed plan',
+        labels: [{ name: 'refine' }, { name: 'edit' }],
+      },
+      repository: {
+        name: 'the-house-knows',
+        full_name: 'tdrml/the-house-knows',
+        owner: { login: 'tdrml' },
+      },
+    };
+    const event = makeEvent('issues', payload);
+    const result = await handler(event, {} as never, () => {});
+
+    expect(result?.statusCode).toBe(202);
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    const [, calledItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(calledItem.type).toBe('EDIT_ISSUE');
+    if (calledItem.type === 'EDIT_ISSUE') {
+      expect(calledItem.repoOwner).toBe('tdrml');
+      expect(calledItem.repoName).toBe('the-house-knows');
+      expect(calledItem.issueNumber).toBe(5);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// pull_request_review event — edit PRs
+// ---------------------------------------------------------------------------
+
+describe('pull_request_review event — edit PR approved', () => {
+  it('enqueues MERGE_EDIT when an edit PR review is approved', async () => {
+    const payload = {
+      action: 'submitted',
+      review: { state: 'approved', body: 'VERDICT: APPROVE' },
+      pull_request: {
+        number: 30,
+        labels: [{ name: 'edit-issue:5' }],
+      },
+      repository: {
+        name: 'the-house-knows',
+        full_name: 'tdrml/the-house-knows',
+        owner: { login: 'tdrml' },
+      },
+    };
+    const event = makeEvent('pull_request_review', payload);
+    const result = await handler(event, {} as never, () => {});
+
+    expect(result?.statusCode).toBe(200);
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    const [, calledItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(calledItem.type).toBe('MERGE_EDIT');
+    if (calledItem.type === 'MERGE_EDIT') {
+      expect(calledItem.repoOwner).toBe('tdrml');
+      expect(calledItem.repoName).toBe('the-house-knows');
+      expect(calledItem.issueNumber).toBe(5);
+      expect(calledItem.prNumber).toBe(30);
+    }
+  });
+});
+
+describe('pull_request_review event — edit PR changes requested', () => {
+  it('enqueues REVISE_EDIT when an edit PR review requests changes', async () => {
+    const payload = {
+      action: 'submitted',
+      review: { state: 'changes_requested', body: 'Fix the naming.' },
+      pull_request: {
+        number: 30,
+        labels: [{ name: 'edit-issue:5' }],
+      },
+      repository: {
+        name: 'the-house-knows',
+        full_name: 'tdrml/the-house-knows',
+        owner: { login: 'tdrml' },
+      },
+    };
+    const event = makeEvent('pull_request_review', payload);
+    const result = await handler(event, {} as never, () => {});
+
+    expect(result?.statusCode).toBe(200);
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    const [, calledItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(calledItem.type).toBe('REVISE_EDIT');
+    if (calledItem.type === 'REVISE_EDIT') {
+      expect(calledItem.repoOwner).toBe('tdrml');
+      expect(calledItem.repoName).toBe('the-house-knows');
+      expect(calledItem.issueNumber).toBe(5);
+      expect(calledItem.prNumber).toBe(30);
+      expect(calledItem.branchName).toBe('edit/issue-5');
+      expect(calledItem.reviewComments).toBe('Fix the naming.');
+      expect(calledItem.revisionRound).toBe(1);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Unrecognized events
 // ---------------------------------------------------------------------------
 

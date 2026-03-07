@@ -51,6 +51,11 @@ const SQS_HANDLERS: SqsHandlerConfig[] = [
   { name: 'merge-chapter', timeout: 60 },
   { name: 'continuity-check', timeout: 60 },
   { name: 'final-review', timeout: 60 },
+  { name: 'refine-issue', timeout: 60 },
+  { name: 'edit-issue', timeout: 60 },
+  { name: 'review-edit', timeout: 60 },
+  { name: 'revise-edit', timeout: 60 },
+  { name: 'merge-edit', timeout: 60 },
 ];
 
 function toPascalCase(str: string): string {
@@ -68,6 +73,10 @@ const ECS_LAUNCHING_HANDLERS = new Set([
   'review-chapter',
   'revise-chapter',
   'continuity-check',
+  'refine-issue',
+  'edit-issue',
+  'review-edit',
+  'revise-edit',
 ]);
 
 export class AutoGraphFunctions extends Construct {

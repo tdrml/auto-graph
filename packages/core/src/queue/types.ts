@@ -14,6 +14,11 @@ import type {
   TriggerNextChapterSchema,
   ReconcileSweepSchema,
   FinalReviewSchema,
+  RefineIssueSchema,
+  EditIssueSchema,
+  ReviewEditSchema,
+  ReviseEditSchema,
+  MergeEditSchema,
   WorkItemSchema,
 } from './schemas.js';
 
@@ -31,5 +36,10 @@ export type ContinuityCheckItem = z.infer<typeof ContinuityCheckSchema>;
 export type TriggerNextChapterItem = z.infer<typeof TriggerNextChapterSchema>;
 export type ReconcileSweepItem = z.infer<typeof ReconcileSweepSchema>;
 export type FinalReviewItem = z.infer<typeof FinalReviewSchema>;
+export type RefineIssueItem = z.infer<typeof RefineIssueSchema>;
+export type EditIssueItem = z.infer<typeof EditIssueSchema>;
+export type ReviewEditItem = z.infer<typeof ReviewEditSchema>;
+export type ReviseEditItem = z.infer<typeof ReviseEditSchema>;
+export type MergeEditItem = z.infer<typeof MergeEditSchema>;
 
 export type WorkItem = z.infer<typeof WorkItemSchema>;

@@ -83,6 +83,48 @@ export const FinalReviewSchema = z.object({
   projectId: z.string().min(1),
 });
 
+export const RefineIssueSchema = z.object({
+  type: z.literal('REFINE_ISSUE'),
+  repoOwner: z.string().min(1),
+  repoName: z.string().min(1),
+  issueNumber: z.number().int().positive(),
+});
+
+export const EditIssueSchema = z.object({
+  type: z.literal('EDIT_ISSUE'),
+  repoOwner: z.string().min(1),
+  repoName: z.string().min(1),
+  issueNumber: z.number().int().positive(),
+});
+
+export const ReviewEditSchema = z.object({
+  type: z.literal('REVIEW_EDIT'),
+  repoOwner: z.string().min(1),
+  repoName: z.string().min(1),
+  issueNumber: z.number().int().positive(),
+  prNumber: z.number().int().positive(),
+  branchName: z.string().min(1),
+});
+
+export const ReviseEditSchema = z.object({
+  type: z.literal('REVISE_EDIT'),
+  repoOwner: z.string().min(1),
+  repoName: z.string().min(1),
+  issueNumber: z.number().int().positive(),
+  prNumber: z.number().int().positive(),
+  branchName: z.string().min(1),
+  reviewComments: z.string(),
+  revisionRound: z.number().int().positive(),
+});
+
+export const MergeEditSchema = z.object({
+  type: z.literal('MERGE_EDIT'),
+  repoOwner: z.string().min(1),
+  repoName: z.string().min(1),
+  issueNumber: z.number().int().positive(),
+  prNumber: z.number().int().positive(),
+});
+
 export const WorkItemSchema = z.discriminatedUnion('type', [
   BootstrapProjectSchema,
   BootstrapRepoSchema,
@@ -98,4 +140,9 @@ export const WorkItemSchema = z.discriminatedUnion('type', [
   TriggerNextChapterSchema,
   ReconcileSweepSchema,
   FinalReviewSchema,
+  RefineIssueSchema,
+  EditIssueSchema,
+  ReviewEditSchema,
+  ReviseEditSchema,
+  MergeEditSchema,
 ]);

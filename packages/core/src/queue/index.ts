@@ -13,6 +13,11 @@ export type {
   TriggerNextChapterItem,
   ReconcileSweepItem,
   FinalReviewItem,
+  RefineIssueItem,
+  EditIssueItem,
+  ReviewEditItem,
+  ReviseEditItem,
+  MergeEditItem,
   WorkItem,
 } from './types.js';
 
@@ -31,6 +36,11 @@ export {
   TriggerNextChapterSchema,
   ReconcileSweepSchema,
   FinalReviewSchema,
+  RefineIssueSchema,
+  EditIssueSchema,
+  ReviewEditSchema,
+  ReviseEditSchema,
+  MergeEditSchema,
   WorkItemSchema,
 } from './schemas.js';
 
