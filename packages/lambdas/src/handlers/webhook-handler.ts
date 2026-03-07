@@ -71,7 +71,8 @@ async function handleIssueEvent(
   let yamlData: unknown;
   try {
     yamlData = yamlLoad(issueBody);
-  } catch {
+  } catch (err) {
+    console.error('[webhook] YAML parse error:', err instanceof Error ? err.message : String(err));
     return badRequest('Failed to parse issue body as YAML');
   }
 
@@ -80,6 +81,7 @@ async function handleIssueEvent(
   try {
     validateProjectConfig({ ...(yamlData as Record<string, unknown>), projectId });
   } catch (err) {
+    console.error('[webhook] Config validation error:', err instanceof Error ? err.message : String(err));
     return badRequest(
       `Invalid project config: ${err instanceof Error ? err.message : String(err)}`,
     );
