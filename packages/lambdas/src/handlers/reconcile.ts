@@ -169,14 +169,32 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
       if (agentRun.nodeId !== undefined) {
         const taskGraph = await taskGraphService.getLatest(projectId);
         if (taskGraph) {
-          await taskGraphService.updateNodeStatus(
-            projectId,
-            taskGraph.version,
-            agentRun.nodeId,
-            'FAILED',
-          );
-
           const node = taskGraph.nodes.find((n) => n.nodeId === agentRun.nodeId);
+
+          // Feed-forward workers (continuity-checker) operate on already-MERGED
+          // nodes. Their failure should not regress the node status — the chapter
+          // content is already in main. Instead, skip ahead and trigger the next
+          // chapter so the pipeline isn't blocked.
+          if (node?.status === 'MERGED') {
+            logger.info('Feed-forward worker failed on MERGED node, skipping node status update', {
+              projectId, runId, nodeId: agentRun.nodeId, workerType: agentRun.workerType,
+            });
+
+            if (agentRun.workerType === 'continuity-checker') {
+              await enqueue(config.SQS_QUEUE_URL_PREFIX, { type: 'TRIGGER_NEXT_CHAPTER', projectId });
+              logger.info('Enqueued TRIGGER_NEXT_CHAPTER despite CC failure (feed-forward)', {
+                projectId, runId,
+              });
+            }
+          } else {
+            await taskGraphService.updateNodeStatus(
+              projectId,
+              taskGraph.version,
+              agentRun.nodeId,
+              'FAILED',
+            );
+          }
+
           if (node?.issueNumber !== undefined) {
             const github = createGitHubClient(config.GITHUB_TOKEN, logger);
             const repo = { owner: config.GITHUB_ORG, repo: project.repoName };
@@ -187,6 +205,9 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
               '',
               `**Exit code**: ${exitCode}`,
               `**Error**: ${errorMessage}`,
+              ...(node?.status === 'MERGED'
+                ? ['', '_Node remains MERGED — pipeline continues._']
+                : []),
             ].join('\n');
             await github.addPRComment(repo, node.issueNumber, commentBody);
           }

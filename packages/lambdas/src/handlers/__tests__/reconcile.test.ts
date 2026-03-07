@@ -342,6 +342,67 @@ describe('RECONCILE — task failure', () => {
 
     expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
   });
+
+  it('does not mark MERGED node as FAILED when continuity-checker fails (feed-forward)', async () => {
+    const mergedGraph = {
+      ...validTaskGraph,
+      nodes: [
+        { ...validTaskGraph.nodes[0]!, status: 'MERGED' as const },
+        validTaskGraph.nodes[1]!,
+      ],
+    };
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(mergedGraph);
+    mockAgentRunServiceMethods.get.mockResolvedValueOnce(
+      makeAgentRun({ workerType: 'continuity-checker', nodeId: 'node-1' }),
+    );
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(mockTaskGraphServiceMethods.updateNodeStatus).not.toHaveBeenCalled();
+  });
+
+  it('enqueues TRIGGER_NEXT_CHAPTER when continuity-checker fails on MERGED node', async () => {
+    const mergedGraph = {
+      ...validTaskGraph,
+      nodes: [
+        { ...validTaskGraph.nodes[0]!, status: 'MERGED' as const },
+        validTaskGraph.nodes[1]!,
+      ],
+    };
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(mergedGraph);
+    mockAgentRunServiceMethods.get.mockResolvedValueOnce(
+      makeAgentRun({ workerType: 'continuity-checker', nodeId: 'node-1' }),
+    );
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(enqueuedItem).toEqual({ type: 'TRIGGER_NEXT_CHAPTER', projectId: 'proj-123' });
+  });
+
+  it('still comments on issue when feed-forward worker fails on MERGED node', async () => {
+    const mergedGraph = {
+      ...validTaskGraph,
+      nodes: [
+        { ...validTaskGraph.nodes[0]!, status: 'MERGED' as const },
+        validTaskGraph.nodes[1]!,
+      ],
+    };
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(mergedGraph);
+    mockAgentRunServiceMethods.get.mockResolvedValueOnce(
+      makeAgentRun({ workerType: 'continuity-checker', nodeId: 'node-1' }),
+    );
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(mockGitHubClientMethods.addPRComment).toHaveBeenCalledOnce();
+    const [,, body] = mockGitHubClientMethods.addPRComment.mock.calls[0]!;
+    expect(body).toContain('Node remains MERGED');
+  });
 });
 
 // ---------------------------------------------------------------------------
