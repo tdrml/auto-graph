@@ -9,7 +9,15 @@ import {
   buildContinuityCheckerPrompt,
   enqueue,
 } from '@auto-graph/core';
+import type { ContinuityState } from '@auto-graph/core';
 import { withSQSHandler, launchECSTask } from '../shared/index.js';
+
+const EMPTY_CONTINUITY_STATE: ContinuityState = {
+  characters: [],
+  timeline: [],
+  plotThreads: [],
+  worldState: {},
+};
 
 export const handler = withSQSHandler(async (workItem, context) => {
   const { logger, config } = context;
@@ -59,13 +67,25 @@ export const handler = withSQSHandler(async (workItem, context) => {
   const chapterContent = Buffer.from(chapterFile.content, 'base64').toString('utf-8');
   const characterBible = Buffer.from(characterBibleFile.content, 'base64').toString('utf-8');
 
-  // Continuity state is NOT embedded in the prompt. The CC worker reads
-  // notes/continuity-state.json directly from its cloned repo, keeping
-  // the prompt size constant regardless of how many chapters have been written.
+  // Load continuity state for the pruned snapshot in the prompt.
+  // The prompt includes only a bounded window — Claude never sees the full state.
+  // Claude produces a delta; the worker finalize() merges it with the full state.
+  let existingContinuityState: ContinuityState = EMPTY_CONTINUITY_STATE;
+  if (node.chapterNumber > 1) {
+    try {
+      const stateFile = await github.getFileContent(repo, 'notes/continuity-state.json', 'main');
+      const stateContent = Buffer.from(stateFile.content, 'base64').toString('utf-8');
+      existingContinuityState = JSON.parse(stateContent) as ContinuityState;
+    } catch {
+      logger.warn('Failed to load continuity state from repo, using empty state', { projectId });
+    }
+  }
+
   const systemPrompt = buildContinuityCheckerPrompt({
     chapterContent,
     chapterNumber: node.chapterNumber,
     characterBible,
+    existingContinuityState,
   });
 
   const runId = ulid();

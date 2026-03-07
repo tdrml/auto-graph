@@ -507,6 +507,7 @@ describe('buildContinuityCheckerPrompt', () => {
     chapterContent: '# Chapter 3: The Cavern\n\nAlice lit her torch and stepped forward.',
     chapterNumber: 3,
     characterBible: '# Characters\n\nAlice — brave archaeologist, carries a torch',
+    existingContinuityState: baseContinuityState,
   };
 
   it('returns a non-empty string', () => {
@@ -524,13 +525,18 @@ describe('buildContinuityCheckerPrompt', () => {
     expect(result).toContain('Alice lit her torch and stepped forward.');
   });
 
-  it('instructs CC to read continuity state from repo (not embedded in prompt)', () => {
+  it('includes pruned continuity state snapshot for context', () => {
     const result = buildContinuityCheckerPrompt(params);
-    expect(result).toContain('notes/continuity-state.json');
-    expect(result).toContain('working directory');
-    // State should NOT be embedded as JSON in the prompt
-    expect(result).not.toContain('"characters"');
-    expect(result).not.toContain('"plotThreads"');
+    // Pruned state is embedded for the audit, but not the full state
+    expect(result).toContain('"characters"');
+    expect(result).toContain('recent window');
+  });
+
+  it('instructs CC to produce a delta file, not the full state', () => {
+    const result = buildContinuityCheckerPrompt(params);
+    expect(result).toContain('continuity-delta.json');
+    expect(result).toContain('Do not modify');
+    expect(result).toContain('continuity-state.json');
   });
 
   it('embeds the character bible', () => {
@@ -557,9 +563,9 @@ describe('buildContinuityCheckerPrompt', () => {
     expect(result).toContain('PLOT_THREAD');
   });
 
-  it('includes the ContinuityState TypeScript interface', () => {
+  it('includes the ContinuityDelta TypeScript interface', () => {
     const result = buildContinuityCheckerPrompt(params);
-    expect(result).toContain('interface ContinuityState');
+    expect(result).toContain('interface ContinuityDelta');
     expect(result).toContain("'alive' | 'dead' | 'unknown'");
     expect(result).toContain("'open' | 'resolved' | 'abandoned'");
   });

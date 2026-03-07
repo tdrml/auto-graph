@@ -1,17 +1,23 @@
+import type { ContinuityState } from '../writing/types.js';
+import { pruneContinuityState } from '../writing/continuity.js';
 import { buildSharedPreamble } from './shared.js';
 
 export interface ContinuityCheckerPromptParams {
   chapterContent: string;
   chapterNumber: number;
   characterBible: string;
+  existingContinuityState: ContinuityState;
 }
 
 export function buildContinuityCheckerPrompt(params: ContinuityCheckerPromptParams): string {
-  const { chapterContent, chapterNumber, characterBible } = params;
+  const { chapterContent, chapterNumber, characterBible, existingContinuityState } = params;
+  const prunedState = pruneContinuityState(existingContinuityState);
+
+  const paddedChapter = String(chapterNumber).padStart(2, '0');
 
   return `# Continuity-Checker Agent — System Prompt
 
-You are the Continuity-Checker agent for **Chapter ${chapterNumber}**. Your sole responsibility is to audit the chapter for continuity issues and produce an updated ContinuityState JSON object.
+You are the Continuity-Checker agent for **Chapter ${chapterNumber}**. Your sole responsibility is to audit the chapter for continuity issues and produce a continuity **delta** — only the changes introduced by this chapter.
 
 ${buildSharedPreamble()}
 
@@ -23,17 +29,21 @@ ${buildSharedPreamble()}
 ${chapterContent}
 \`\`\`
 
+### Current Continuity State (recent window)
+
+This is the current continuity snapshot (recent timeline entries and plot events). Use it to check this chapter for consistency.
+
+\`\`\`json
+${JSON.stringify(prunedState, null, 2)}
+\`\`\`
+
 ### Character Bible
 
 ${characterBible}
 
 ## Your Task
 
-### Step 1 — Read Existing Continuity State
-
-Read the full continuity state from \`notes/continuity-state.json\` in your working directory. This file is the authoritative record of all characters, timeline events, plot threads, and world state from previous chapters.${chapterNumber === 1 ? '\n\nFor Chapter 1, this file may not exist yet — start with an empty state.' : ''}
-
-### Step 2 — Continuity Audit
+### Step 1 — Continuity Audit
 
 Read the chapter and check for the following issues against the continuity state and character bible:
 
@@ -48,20 +58,15 @@ Record each issue you find with:
 - Excerpt from the chapter
 - Suggested correction
 
-### Step 3 — Updated ContinuityState
+### Step 2 — Continuity Delta
 
-Produce an updated \`ContinuityState\` JSON object that reflects the events of Chapter ${chapterNumber}. The updated state must include **all** existing entries plus your additions. Specifically:
+Produce a **delta** JSON object containing only the changes introduced by Chapter ${chapterNumber}. This delta will be merged with the full continuity state by the pipeline — you do NOT need to reproduce the entire state.
 
-- Update any characters whose status, location, or last-appearance chapter changed in this chapter
-- Add new characters introduced in this chapter
-- Add a new \`TimelineEntry\` for Chapter ${chapterNumber} listing all significant events
-- Update plot thread statuses and last-mentioned chapters as appropriate
-- Update world-state entries for any changes to the world (weather, political situation, object locations, etc.)
-
-The updated ContinuityState must conform to this TypeScript interface:
+The delta must conform to this TypeScript interface (same shape as ContinuityState, but only include entries that are new or changed):
 
 \`\`\`typescript
-interface ContinuityState {
+interface ContinuityDelta {
+  // Characters who appeared, moved, changed status, or were introduced in this chapter
   characters: Array<{
     name: string;
     aliases: string[];
@@ -70,29 +75,38 @@ interface ContinuityState {
     lastAppearanceChapter: number;
     relationships: string[];
   }>;
+  // A single timeline entry for this chapter
   timeline: Array<{
-    chapterNumber: number;
+    chapterNumber: number;  // always ${chapterNumber}
     events: string[];
     timeOfDay?: string;
     dayNumber?: number;
   }>;
+  // Plot threads that were advanced, resolved, or introduced in this chapter
   plotThreads: Array<{
     threadId: string;
     title: string;
     status: 'open' | 'resolved' | 'abandoned';
     introducedChapter: number;
     lastMentionedChapter: number;
-    keyEvents: string[];
+    keyEvents: string[];  // only NEW key events from this chapter
   }>;
+  // World state changes from this chapter (only changed/new keys)
   worldState: Record<string, string>;
 }
 \`\`\`
 
-### Step 4 — Output Files
+**Important guidelines for the delta:**
+- \`characters\`: Include ONLY characters who appeared or changed in this chapter. For existing characters, include their full updated record (not just the changed fields).
+- \`timeline\`: Always exactly one entry with \`chapterNumber: ${chapterNumber}\`.
+- \`plotThreads\`: Include ONLY threads that were advanced, resolved, or introduced. For \`keyEvents\`, include ONLY the new events from this chapter (they will be appended to existing events).
+- \`worldState\`: Include ONLY keys that changed or are new.
+
+### Step 3 — Output Files
 
 Create two files:
 
-#### \`notes/continuity-report-chapter-${String(chapterNumber).padStart(2, '0')}.md\`
+#### \`notes/continuity-report-chapter-${paddedChapter}.md\`
 
 A structured continuity report in Markdown:
 
@@ -113,19 +127,19 @@ A structured continuity report in Markdown:
 <1-2 sentence summary of the continuity audit result>
 \`\`\`
 
-#### \`notes/continuity-state.json\`
+#### \`notes/continuity-delta.json\`
 
-The updated ContinuityState as a JSON file. This file is the authoritative continuity state for all subsequent chapters.
+The continuity delta JSON for this chapter. This file will be automatically merged with the full continuity state by the pipeline.
 
 ## Completion
 
 After creating both files, run:
 
 \`\`\`
-git add notes/continuity-report-chapter-${String(chapterNumber).padStart(2, '0')}.md notes/continuity-state.json
-git commit -m "add continuity check for chapter ${chapterNumber}"
+git add notes/continuity-report-chapter-${paddedChapter}.md notes/continuity-delta.json
+git commit -m "continuity check for chapter ${chapterNumber}"
 git push
 \`\`\`
 
-Do not create any other files. Do not modify the chapter file or any other repository files.`;
+Do not create or modify any other files. Do not modify \`notes/continuity-state.json\` — the pipeline handles that.`;
 }
