@@ -76,7 +76,7 @@ describe('writer worker', () => {
     });
     expect(vi.mocked(spawn)).toHaveBeenCalledWith(
       'git',
-      ['push', '--set-upstream', 'origin', 'chapter-05'],
+      ['push', '--set-upstream', '--force-with-lease', 'origin', 'chapter-05'],
       { cwd: '/tmp/repo' },
     );
   });
