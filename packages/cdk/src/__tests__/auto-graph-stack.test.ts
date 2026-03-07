@@ -271,8 +271,8 @@ describe('AutoGraphStack', () => {
   });
 
   describe('Lambda functions', () => {
-    it('creates 14 Lambda functions', () => {
-      template.resourceCountIs('AWS::Lambda::Function', 14);
+    it('creates 15 Lambda functions', () => {
+      template.resourceCountIs('AWS::Lambda::Function', 15);
     });
 
     it('webhook-handler has correct runtime and memory', () => {
@@ -293,8 +293,8 @@ describe('AutoGraphStack', () => {
       });
     });
 
-    it('creates 12 SQS event source mappings (one per handler)', () => {
-      template.resourceCountIs('AWS::Lambda::EventSourceMapping', 12);
+    it('creates 13 SQS event source mappings (one per handler)', () => {
+      template.resourceCountIs('AWS::Lambda::EventSourceMapping', 13);
     });
 
     it('SQS event sources use batch size 1', () => {

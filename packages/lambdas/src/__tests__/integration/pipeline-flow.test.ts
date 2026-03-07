@@ -152,7 +152,7 @@ describe('Full pipeline flow (1-chapter project)', () => {
     // Verify DynamoDB state: project created
     const project = store.projects.get(PROJECT_ID);
     expect(project).toBeDefined();
-    expect(project!.status).toBe('WRITING');
+    expect(project!.status).toBe('COMPLETE');
 
     // Task graph should have chapter 1 with MERGED status
     const latestVersion = store.taskGraphLatestVersion.get(PROJECT_ID);
