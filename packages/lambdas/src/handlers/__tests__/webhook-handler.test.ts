@@ -123,9 +123,10 @@ describe('signature validation', () => {
 // ---------------------------------------------------------------------------
 
 describe('issues event — kickoff', () => {
-  it('enqueues BOOTSTRAP_PROJECT and returns 202 for a valid kickoff issue', async () => {
+  it('enqueues BOOTSTRAP_PROJECT and returns 202 when kickoff label is added', async () => {
     const payload = {
-      action: 'opened',
+      action: 'labeled',
+      label: { name: 'kickoff' },
       issue: {
         number: 42,
         body: validIssueBody,
@@ -148,9 +149,10 @@ describe('issues event — kickoff', () => {
     }
   });
 
-  it('returns 200 and does not enqueue when kickoff label is absent', async () => {
+  it('returns 200 and does not enqueue when a non-kickoff label is added', async () => {
     const payload = {
-      action: 'opened',
+      action: 'labeled',
+      label: { name: 'bug' },
       issue: {
         number: 1,
         body: validIssueBody,
@@ -164,7 +166,23 @@ describe('issues event — kickoff', () => {
     expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
   });
 
-  it('returns 200 and does not enqueue for non-opened issue actions', async () => {
+  it('returns 200 and does not enqueue for opened action (uses labeled only)', async () => {
+    const payload = {
+      action: 'opened',
+      issue: {
+        number: 1,
+        body: validIssueBody,
+        labels: [{ name: 'kickoff' }],
+      },
+    };
+    const event = makeEvent('issues', payload);
+    const result = await handler(event, {} as never, () => {});
+
+    expect(result?.statusCode).toBe(200);
+    expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
+  });
+
+  it('returns 200 and does not enqueue for closed action', async () => {
     const payload = {
       action: 'closed',
       issue: {
@@ -182,7 +200,8 @@ describe('issues event — kickoff', () => {
 
   it('returns 400 for malformed YAML in issue body', async () => {
     const payload = {
-      action: 'opened',
+      action: 'labeled',
+      label: { name: 'kickoff' },
       issue: {
         number: 5,
         body: 'invalid: yaml: [unclosed bracket',
@@ -200,7 +219,8 @@ describe('issues event — kickoff', () => {
     const invalidYaml = `title: My Novel
 genre: Fantasy`;
     const payload = {
-      action: 'opened',
+      action: 'labeled',
+      label: { name: 'kickoff' },
       issue: {
         number: 7,
         body: invalidYaml,

@@ -23,6 +23,7 @@ function extractLabel(labels: GitHubLabel[], prefix: string): string | undefined
 
 interface IssuePayload {
   action: string;
+  label?: GitHubLabel;
   issue: {
     number: number;
     body: string | null;
@@ -55,15 +56,15 @@ async function handleIssueEvent(
   payload: IssuePayload,
   queueUrlPrefix: string,
 ): Promise<APIGatewayProxyResult> {
-  if (payload.action !== 'opened') {
+  // Only trigger on the 'labeled' action when the 'kickoff' label is added.
+  // The 'opened' action fires before labels are attached (GitHub race condition),
+  // while 'labeled' reliably includes the label even when created atomically
+  // via `gh issue create --label kickoff`.
+  if (payload.action !== 'labeled' || payload.label?.name !== 'kickoff') {
     return success({});
   }
 
   const { issue } = payload;
-
-  if (!issue.labels.some((l) => l.name === 'kickoff')) {
-    return success({});
-  }
 
   const issueBody = issue.body ?? '';
 
