@@ -103,7 +103,7 @@ describe('AgentRunService.listByProject', () => {
     const calls = ddbMock.commandCalls(QueryCommand);
     const input = calls[0]!.args[0].input;
     expect(input.TableName).toBe(tableName);
-    expect(input.IndexName).toBe('projectId-index');
+    expect(input.IndexName).toBe('byProject');
     expect(input.ExpressionAttributeValues![':projectId']).toBe('proj-001');
   });
 

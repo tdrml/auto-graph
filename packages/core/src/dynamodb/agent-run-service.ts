@@ -6,7 +6,7 @@ const STALL_THRESHOLD_MS = 10 * 60 * 1000;
 
 export class AgentRunService {
   private readonly tableName: string;
-  private readonly projectIdIndex = 'projectId-index';
+  private readonly projectIdIndex = 'byProject';
 
   constructor(
     private readonly client: DynamoDBDocumentClient,
