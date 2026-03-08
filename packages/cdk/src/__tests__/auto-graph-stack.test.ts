@@ -222,57 +222,57 @@ describe('AutoGraphStack', () => {
       template.resourceCountIs('AWS::ECS::TaskDefinition', 6);
     });
 
-    it('creates outliner task def with 1 vCPU / 4 GB', () => {
+    it('creates outliner task def with 2 vCPU / 8 GB', () => {
       template.hasResourceProperties('AWS::ECS::TaskDefinition', {
         Family: 'test-outliner',
-        Cpu: '1024',
-        Memory: '4096',
+        Cpu: '2048',
+        Memory: '8192',
         RequiresCompatibilities: ['FARGATE'],
         NetworkMode: 'awsvpc',
       });
     });
 
-    it('creates planner task def with 0.5 vCPU / 2 GB', () => {
+    it('creates planner task def with 2 vCPU / 8 GB', () => {
       template.hasResourceProperties('AWS::ECS::TaskDefinition', {
         Family: 'test-planner',
-        Cpu: '512',
-        Memory: '2048',
+        Cpu: '2048',
+        Memory: '8192',
         RequiresCompatibilities: ['FARGATE'],
       });
     });
 
-    it('creates writer task def with 1 vCPU / 4 GB', () => {
+    it('creates writer task def with 2 vCPU / 8 GB', () => {
       template.hasResourceProperties('AWS::ECS::TaskDefinition', {
         Family: 'test-writer',
-        Cpu: '1024',
-        Memory: '4096',
+        Cpu: '2048',
+        Memory: '8192',
         RequiresCompatibilities: ['FARGATE'],
       });
     });
 
-    it('creates editor task def with 0.5 vCPU / 2 GB', () => {
+    it('creates editor task def with 2 vCPU / 8 GB', () => {
       template.hasResourceProperties('AWS::ECS::TaskDefinition', {
         Family: 'test-editor',
-        Cpu: '512',
-        Memory: '2048',
+        Cpu: '2048',
+        Memory: '8192',
         RequiresCompatibilities: ['FARGATE'],
       });
     });
 
-    it('creates reviser task def with 1 vCPU / 4 GB', () => {
+    it('creates reviser task def with 2 vCPU / 8 GB', () => {
       template.hasResourceProperties('AWS::ECS::TaskDefinition', {
         Family: 'test-reviser',
-        Cpu: '1024',
-        Memory: '4096',
+        Cpu: '2048',
+        Memory: '8192',
         RequiresCompatibilities: ['FARGATE'],
       });
     });
 
-    it('creates continuity-checker task def with 0.5 vCPU / 2 GB', () => {
+    it('creates continuity-checker task def with 2 vCPU / 8 GB', () => {
       template.hasResourceProperties('AWS::ECS::TaskDefinition', {
         Family: 'test-continuity-checker',
-        Cpu: '512',
-        Memory: '2048',
+        Cpu: '2048',
+        Memory: '8192',
         RequiresCompatibilities: ['FARGATE'],
       });
     });

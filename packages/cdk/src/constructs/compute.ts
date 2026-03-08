@@ -23,12 +23,12 @@ interface TaskConfig {
 }
 
 const TASK_CONFIGS: TaskConfig[] = [
-  { name: 'outliner', cpu: 1024, memoryLimitMiB: 4096, timeoutMinutes: 30 },
-  { name: 'planner', cpu: 512, memoryLimitMiB: 2048, timeoutMinutes: 15 },
-  { name: 'writer', cpu: 1024, memoryLimitMiB: 4096, timeoutMinutes: 30 },
-  { name: 'editor', cpu: 512, memoryLimitMiB: 2048, timeoutMinutes: 15 },
-  { name: 'reviser', cpu: 1024, memoryLimitMiB: 4096, timeoutMinutes: 30 },
-  { name: 'continuity-checker', cpu: 512, memoryLimitMiB: 2048, timeoutMinutes: 15 },
+  { name: 'outliner', cpu: 2048, memoryLimitMiB: 8192, timeoutMinutes: 30 },
+  { name: 'planner', cpu: 2048, memoryLimitMiB: 8192, timeoutMinutes: 15 },
+  { name: 'writer', cpu: 2048, memoryLimitMiB: 8192, timeoutMinutes: 30 },
+  { name: 'editor', cpu: 2048, memoryLimitMiB: 8192, timeoutMinutes: 15 },
+  { name: 'reviser', cpu: 2048, memoryLimitMiB: 8192, timeoutMinutes: 30 },
+  { name: 'continuity-checker', cpu: 2048, memoryLimitMiB: 8192, timeoutMinutes: 15 },
 ];
 
 function toPascalCase(str: string): string {

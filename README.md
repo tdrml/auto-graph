@@ -78,7 +78,7 @@ A **reconcile-enqueuer** (EventBridge schedule) runs every 5 minutes to detect s
 | **reviser** | Incorporates editorial feedback, pushes revisions to same branch |
 | **continuity-checker** | Audits cross-chapter consistency, produces state delta and report |
 
-Workers fetch system prompts from DynamoDB via `RUN_ID` and execute the Claude Code CLI. Resource allocation: writer/outliner get 1 vCPU/4GB, others get 0.5 vCPU/2GB.
+Workers fetch system prompts from DynamoDB via `RUN_ID` and execute the Claude Code CLI. All workers run on 2 vCPU / 8 GB Fargate tasks.
 
 ### Data Model
 
