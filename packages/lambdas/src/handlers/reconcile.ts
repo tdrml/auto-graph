@@ -320,6 +320,8 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
         max: Math.ceil(wordCountTarget * (1 + tolerance)),
       });
 
+      const MAX_WORD_COUNT_RETRIES = 3;
+
       if (valid) {
         await enqueue(config.SQS_QUEUE_URL_PREFIX, {
           type: 'REVIEW_CHAPTER',
@@ -335,19 +337,43 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
           prNumber: pr.number,
         });
       } else {
-        await enqueue(config.SQS_QUEUE_URL_PREFIX, {
-          type: 'TRIGGER_CHAPTER',
-          projectId,
-          nodeId,
-          chapterNumber: node.chapterNumber,
-        });
-        logger.info('Writer succeeded but word count invalid, re-enqueued TRIGGER_CHAPTER', {
-          projectId,
-          runId,
-          nodeId,
-          wordCount,
-          wordCountTarget,
-        });
+        // Count previous writer attempts for this node to avoid infinite retries
+        const writerRuns = await agentRunService.listByNodeId(projectId, nodeId);
+        const writerAttempts = writerRuns.filter((r) => r.workerType === 'writer').length;
+
+        if (writerAttempts >= MAX_WORD_COUNT_RETRIES) {
+          // Accept the chapter despite word count — the editor will catch quality issues
+          await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+            type: 'REVIEW_CHAPTER',
+            projectId,
+            nodeId,
+            prNumber: pr.number,
+          });
+          logger.warn('Writer word count invalid but max retries reached, accepting chapter', {
+            projectId,
+            runId,
+            nodeId,
+            wordCount,
+            wordCountTarget,
+            writerAttempts,
+            prNumber: pr.number,
+          });
+        } else {
+          await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+            type: 'TRIGGER_CHAPTER',
+            projectId,
+            nodeId,
+            chapterNumber: node.chapterNumber,
+          });
+          logger.info('Writer succeeded but word count invalid, re-enqueued TRIGGER_CHAPTER', {
+            projectId,
+            runId,
+            nodeId,
+            wordCount,
+            wordCountTarget,
+            writerAttempts,
+          });
+        }
       }
       break;
     }

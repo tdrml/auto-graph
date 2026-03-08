@@ -157,6 +157,7 @@ let mockTaskGraphServiceMethods: {
 let mockAgentRunServiceMethods: {
   get: ReturnType<typeof vi.fn>;
   updateStatus: ReturnType<typeof vi.fn>;
+  listByNodeId: ReturnType<typeof vi.fn>;
 };
 let mockRepoLockServiceMethods: {
   release: ReturnType<typeof vi.fn>;
@@ -202,6 +203,7 @@ beforeEach(() => {
   mockAgentRunServiceMethods = {
     get: vi.fn().mockResolvedValue(makeAgentRun()),
     updateStatus: vi.fn().mockResolvedValue(undefined),
+    listByNodeId: vi.fn().mockResolvedValue([]),
   };
   vi.mocked(AgentRunService).mockImplementation(() => mockAgentRunServiceMethods as never);
 
@@ -607,7 +609,10 @@ describe('RECONCILE — writer success (invalid word count)', () => {
     vi.mocked(validateWordCount).mockReturnValue({ valid: false, wordCount: 1000, deviation: -26000 });
   });
 
-  it('re-enqueues TRIGGER_CHAPTER when word count is invalid', async () => {
+  it('re-enqueues TRIGGER_CHAPTER when word count is invalid and retries remain', async () => {
+    // 0 previous writer runs → should retry
+    mockAgentRunServiceMethods.listByNodeId.mockResolvedValue([]);
+
     const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
     await handler(makeEvent([makeRecord(workItem)]));
 
@@ -619,6 +624,22 @@ describe('RECONCILE — writer success (invalid word count)', () => {
       expect(enqueuedItem.nodeId).toBe('node-1');
       expect(enqueuedItem.chapterNumber).toBe(1);
     }
+  });
+
+  it('accepts chapter after max word count retries reached', async () => {
+    // 3 previous writer runs → should accept and proceed to review
+    mockAgentRunServiceMethods.listByNodeId.mockResolvedValue([
+      makeAgentRun({ workerType: 'writer', nodeId: 'node-1' }),
+      makeAgentRun({ workerType: 'writer', nodeId: 'node-1' }),
+      makeAgentRun({ workerType: 'writer', nodeId: 'node-1' }),
+    ]);
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(enqueuedItem.type).toBe('REVIEW_CHAPTER');
   });
 });
 

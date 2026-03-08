@@ -174,6 +174,12 @@ export class MockAgentRunService {
     );
   }
 
+  async listByNodeId(projectId: string, nodeId: string): Promise<AgentRunItem[]> {
+    return Array.from(store.agentRuns.values()).filter(
+      (r) => r.projectId === projectId && r.nodeId === nodeId,
+    );
+  }
+
   async listByProject(projectId: string): Promise<AgentRunItem[]> {
     return Array.from(store.agentRuns.values()).filter((r) => r.projectId === projectId);
   }

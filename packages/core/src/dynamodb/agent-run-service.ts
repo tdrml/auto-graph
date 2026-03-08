@@ -83,6 +83,19 @@ export class AgentRunService {
     return (result.Items ?? []) as AgentRunItem[];
   }
 
+  async listByNodeId(projectId: string, nodeId: string): Promise<AgentRunItem[]> {
+    const result = await this.client.send(
+      new QueryCommand({
+        TableName: this.tableName,
+        IndexName: this.projectIdIndex,
+        KeyConditionExpression: 'projectId = :projectId',
+        FilterExpression: 'nodeId = :nodeId',
+        ExpressionAttributeValues: { ':projectId': projectId, ':nodeId': nodeId },
+      }),
+    );
+    return (result.Items ?? []) as AgentRunItem[];
+  }
+
   async listStalled(): Promise<AgentRunItem[]> {
     const cutoff = new Date(Date.now() - STALL_THRESHOLD_MS).toISOString();
     const result = await this.client.send(
