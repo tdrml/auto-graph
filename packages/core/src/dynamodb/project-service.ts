@@ -1,7 +1,9 @@
-import { GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, PutCommand, ScanCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import type { ProjectConfig } from '../config/index.js';
 import type { ProjectItem, ProjectStatus } from './types.js';
+
+const ACTIVE_STATUSES: ProjectStatus[] = ['WRITING', 'REVIEWING'];
 
 export class ProjectService {
   private readonly tableName: string;
@@ -97,6 +99,21 @@ export class ProjectService {
         },
       }),
     );
+  }
+
+  async listActive(): Promise<ProjectItem[]> {
+    const result = await this.client.send(
+      new ScanCommand({
+        TableName: this.tableName,
+        FilterExpression: '#status IN (:s1, :s2)',
+        ExpressionAttributeNames: { '#status': 'status' },
+        ExpressionAttributeValues: {
+          ':s1': ACTIVE_STATUSES[0],
+          ':s2': ACTIVE_STATUSES[1],
+        },
+      }),
+    );
+    return (result.Items ?? []) as ProjectItem[];
   }
 
   async updateRepo(projectId: string, repoUrl: string, status: ProjectStatus): Promise<void> {

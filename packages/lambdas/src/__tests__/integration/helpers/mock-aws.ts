@@ -55,6 +55,12 @@ export class MockProjectService {
     }
   }
 
+  async listActive(): Promise<ProjectItem[]> {
+    return Array.from(store.projects.values()).filter(
+      (p) => p.status === 'WRITING' || p.status === 'REVIEWING',
+    );
+  }
+
   async setComplete(projectId: string, totalWordCount: number, chapterCount: number): Promise<void> {
     const p = store.projects.get(projectId);
     if (p) {
