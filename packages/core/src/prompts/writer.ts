@@ -1,5 +1,6 @@
 import type { ContinuityState } from '../writing/types.js';
 import type { Style } from '../config/types.js';
+import { pruneContinuityState } from '../writing/continuity.js';
 import { buildSharedPreamble } from './shared.js';
 
 export interface WriterPromptParams {
@@ -24,6 +25,7 @@ export function buildWriterPrompt(params: WriterPromptParams): string {
     style,
     wordCountTarget,
   } = params;
+  const prunedState = pruneContinuityState(continuityState);
 
   const paddedChapter = String(chapterNumber).padStart(2, '0');
   const chapterFile = `manuscript/chapter-${paddedChapter}.md`;
@@ -61,7 +63,7 @@ ${previousChapterSummary}
 The following is the current continuity state. Every character, location, timeline entry, and world-state detail listed here is authoritative. Do not contradict it.
 
 \`\`\`json
-${JSON.stringify(continuityState, null, 2)}
+${JSON.stringify(prunedState, null, 2)}
 \`\`\`
 
 ## Character Bible

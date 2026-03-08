@@ -67,7 +67,9 @@ export const handler = withSQSHandler(async (workItem, context) => {
   const chapterContent = Buffer.from(chapterFile.content, 'base64').toString('utf-8');
   const characterBible = Buffer.from(characterBibleFile.content, 'base64').toString('utf-8');
 
-  // Load accumulated continuity state from repo (written by previous continuity checks)
+  // Load continuity state for the pruned snapshot in the prompt.
+  // The prompt includes only a bounded window — Claude never sees the full state.
+  // Claude produces a delta; the worker finalize() merges it with the full state.
   let existingContinuityState: ContinuityState = EMPTY_CONTINUITY_STATE;
   if (node.chapterNumber > 1) {
     try {
@@ -82,8 +84,8 @@ export const handler = withSQSHandler(async (workItem, context) => {
   const systemPrompt = buildContinuityCheckerPrompt({
     chapterContent,
     chapterNumber: node.chapterNumber,
-    existingContinuityState,
     characterBible,
+    existingContinuityState,
   });
 
   const runId = ulid();

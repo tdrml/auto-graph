@@ -200,14 +200,32 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
         if (agentRun.nodeId !== undefined) {
           const taskGraph = await taskGraphService.getLatest(projectId);
           if (taskGraph) {
-            await taskGraphService.updateNodeStatus(
-              projectId,
-              taskGraph.version,
-              agentRun.nodeId,
-              'FAILED',
-            );
-
             const node = taskGraph.nodes.find((n) => n.nodeId === agentRun.nodeId);
+
+            // Feed-forward workers (continuity-checker) operate on already-MERGED
+            // nodes. Their failure should not regress the node status — the chapter
+            // content is already in main. Instead, skip ahead and trigger the next
+            // chapter so the pipeline isn't blocked.
+            if (node?.status === 'MERGED') {
+              logger.info('Feed-forward worker failed on MERGED node, skipping node status update', {
+                projectId, runId, nodeId: agentRun.nodeId, workerType: agentRun.workerType,
+              });
+
+              if (agentRun.workerType === 'continuity-checker') {
+                await enqueue(config.SQS_QUEUE_URL_PREFIX, { type: 'TRIGGER_NEXT_CHAPTER', projectId });
+                logger.info('Enqueued TRIGGER_NEXT_CHAPTER despite CC failure (feed-forward)', {
+                  projectId, runId,
+                });
+              }
+            } else {
+              await taskGraphService.updateNodeStatus(
+                projectId,
+                taskGraph.version,
+                agentRun.nodeId,
+                'FAILED',
+              );
+            }
+
             if (node?.issueNumber !== undefined) {
               const github = createGitHubClient(config.GITHUB_TOKEN, logger);
               const repo = { owner: config.GITHUB_ORG, repo: project.repoName };
@@ -218,6 +236,9 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
                 '',
                 `**Exit code**: ${exitCode}`,
                 `**Error**: ${errorMessage}`,
+                ...(node?.status === 'MERGED'
+                  ? ['', '_Node remains MERGED — pipeline continues._']
+                  : []),
               ].join('\n');
               await github.addPRComment(repo, node.issueNumber, commentBody);
             }
@@ -503,6 +524,8 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
         max: Math.ceil(wordCountTarget * (1 + tolerance)),
       });
 
+      const MAX_WORD_COUNT_RETRIES = 3;
+
       if (valid) {
         await enqueue(config.SQS_QUEUE_URL_PREFIX, {
           type: 'REVIEW_CHAPTER',
@@ -518,19 +541,43 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
           prNumber: pr.number,
         });
       } else {
-        await enqueue(config.SQS_QUEUE_URL_PREFIX, {
-          type: 'TRIGGER_CHAPTER',
-          projectId,
-          nodeId,
-          chapterNumber: node.chapterNumber,
-        });
-        logger.info('Writer succeeded but word count invalid, re-enqueued TRIGGER_CHAPTER', {
-          projectId,
-          runId,
-          nodeId,
-          wordCount,
-          wordCountTarget,
-        });
+        // Count previous writer attempts for this node to avoid infinite retries
+        const writerRuns = await agentRunService.listByNodeId(projectId, nodeId);
+        const writerAttempts = writerRuns.filter((r) => r.workerType === 'writer').length;
+
+        if (writerAttempts >= MAX_WORD_COUNT_RETRIES) {
+          // Accept the chapter despite word count — the editor will catch quality issues
+          await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+            type: 'REVIEW_CHAPTER',
+            projectId,
+            nodeId,
+            prNumber: pr.number,
+          });
+          logger.warn('Writer word count invalid but max retries reached, accepting chapter', {
+            projectId,
+            runId,
+            nodeId,
+            wordCount,
+            wordCountTarget,
+            writerAttempts,
+            prNumber: pr.number,
+          });
+        } else {
+          await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+            type: 'TRIGGER_CHAPTER',
+            projectId,
+            nodeId,
+            chapterNumber: node.chapterNumber,
+          });
+          logger.info('Writer succeeded but word count invalid, re-enqueued TRIGGER_CHAPTER', {
+            projectId,
+            runId,
+            nodeId,
+            wordCount,
+            wordCountTarget,
+            writerAttempts,
+          });
+        }
       }
       break;
     }

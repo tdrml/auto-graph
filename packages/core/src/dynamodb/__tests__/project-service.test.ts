@@ -1,7 +1,13 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { mockClient } from 'aws-sdk-client-mock';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  DynamoDBDocumentClient,
+  GetCommand,
+  PutCommand,
+  ScanCommand,
+  UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
 import { ProjectService } from '../project-service.js';
 import { ProjectType } from '../../config/schemas.js';
 import type { ProjectItem } from '../types.js';
@@ -117,5 +123,34 @@ describe('ProjectService.setComplete', () => {
     expect(values[':wc']).toBe(90000);
     expect(values[':cc']).toBe(30);
     expect(typeof values[':completedAt']).toBe('string');
+  });
+});
+
+describe('ProjectService.listActive', () => {
+  it('scans for projects in WRITING or REVIEWING status', async () => {
+    const writingProject = { ...baseItem, projectId: 'proj-w', status: 'WRITING' };
+    const reviewingProject = { ...baseItem, projectId: 'proj-r', status: 'REVIEWING' };
+    ddbMock.on(ScanCommand).resolves({ Items: [writingProject, reviewingProject] });
+
+    const svc = new ProjectService(client, prefix);
+    const result = await svc.listActive();
+
+    expect(result).toEqual([writingProject, reviewingProject]);
+
+    const calls = ddbMock.commandCalls(ScanCommand);
+    const input = calls[0]!.args[0].input;
+    expect(input.TableName).toBe(tableName);
+    expect(input.ExpressionAttributeNames!['#status']).toBe('status');
+    expect(input.ExpressionAttributeValues![':s1']).toBe('WRITING');
+    expect(input.ExpressionAttributeValues![':s2']).toBe('REVIEWING');
+  });
+
+  it('returns empty array when no active projects', async () => {
+    ddbMock.on(ScanCommand).resolves({ Items: [] });
+
+    const svc = new ProjectService(client, prefix);
+    const result = await svc.listActive();
+
+    expect(result).toEqual([]);
   });
 });

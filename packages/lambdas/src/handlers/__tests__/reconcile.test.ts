@@ -157,6 +157,7 @@ let mockTaskGraphServiceMethods: {
 let mockAgentRunServiceMethods: {
   get: ReturnType<typeof vi.fn>;
   updateStatus: ReturnType<typeof vi.fn>;
+  listByNodeId: ReturnType<typeof vi.fn>;
 };
 let mockRepoLockServiceMethods: {
   release: ReturnType<typeof vi.fn>;
@@ -202,6 +203,7 @@ beforeEach(() => {
   mockAgentRunServiceMethods = {
     get: vi.fn().mockResolvedValue(makeAgentRun()),
     updateStatus: vi.fn().mockResolvedValue(undefined),
+    listByNodeId: vi.fn().mockResolvedValue([]),
   };
   vi.mocked(AgentRunService).mockImplementation(() => mockAgentRunServiceMethods as never);
 
@@ -341,6 +343,67 @@ describe('RECONCILE — task failure', () => {
     await handler(makeEvent([makeRecord(workItem)]));
 
     expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
+  });
+
+  it('does not mark MERGED node as FAILED when continuity-checker fails (feed-forward)', async () => {
+    const mergedGraph = {
+      ...validTaskGraph,
+      nodes: [
+        { ...validTaskGraph.nodes[0]!, status: 'MERGED' as const },
+        validTaskGraph.nodes[1]!,
+      ],
+    };
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(mergedGraph);
+    mockAgentRunServiceMethods.get.mockResolvedValueOnce(
+      makeAgentRun({ workerType: 'continuity-checker', nodeId: 'node-1' }),
+    );
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(mockTaskGraphServiceMethods.updateNodeStatus).not.toHaveBeenCalled();
+  });
+
+  it('enqueues TRIGGER_NEXT_CHAPTER when continuity-checker fails on MERGED node', async () => {
+    const mergedGraph = {
+      ...validTaskGraph,
+      nodes: [
+        { ...validTaskGraph.nodes[0]!, status: 'MERGED' as const },
+        validTaskGraph.nodes[1]!,
+      ],
+    };
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(mergedGraph);
+    mockAgentRunServiceMethods.get.mockResolvedValueOnce(
+      makeAgentRun({ workerType: 'continuity-checker', nodeId: 'node-1' }),
+    );
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(enqueuedItem).toEqual({ type: 'TRIGGER_NEXT_CHAPTER', projectId: 'proj-123' });
+  });
+
+  it('still comments on issue when feed-forward worker fails on MERGED node', async () => {
+    const mergedGraph = {
+      ...validTaskGraph,
+      nodes: [
+        { ...validTaskGraph.nodes[0]!, status: 'MERGED' as const },
+        validTaskGraph.nodes[1]!,
+      ],
+    };
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(mergedGraph);
+    mockAgentRunServiceMethods.get.mockResolvedValueOnce(
+      makeAgentRun({ workerType: 'continuity-checker', nodeId: 'node-1' }),
+    );
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(mockGitHubClientMethods.addPRComment).toHaveBeenCalledOnce();
+    const [,, body] = mockGitHubClientMethods.addPRComment.mock.calls[0]!;
+    expect(body).toContain('Node remains MERGED');
   });
 });
 
@@ -546,7 +609,10 @@ describe('RECONCILE — writer success (invalid word count)', () => {
     vi.mocked(validateWordCount).mockReturnValue({ valid: false, wordCount: 1000, deviation: -26000 });
   });
 
-  it('re-enqueues TRIGGER_CHAPTER when word count is invalid', async () => {
+  it('re-enqueues TRIGGER_CHAPTER when word count is invalid and retries remain', async () => {
+    // 0 previous writer runs → should retry
+    mockAgentRunServiceMethods.listByNodeId.mockResolvedValue([]);
+
     const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
     await handler(makeEvent([makeRecord(workItem)]));
 
@@ -558,6 +624,22 @@ describe('RECONCILE — writer success (invalid word count)', () => {
       expect(enqueuedItem.nodeId).toBe('node-1');
       expect(enqueuedItem.chapterNumber).toBe(1);
     }
+  });
+
+  it('accepts chapter after max word count retries reached', async () => {
+    // 3 previous writer runs → should accept and proceed to review
+    mockAgentRunServiceMethods.listByNodeId.mockResolvedValue([
+      makeAgentRun({ workerType: 'writer', nodeId: 'node-1' }),
+      makeAgentRun({ workerType: 'writer', nodeId: 'node-1' }),
+      makeAgentRun({ workerType: 'writer', nodeId: 'node-1' }),
+    ]);
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(enqueuedItem.type).toBe('REVIEW_CHAPTER');
   });
 });
 

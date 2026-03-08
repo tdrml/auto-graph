@@ -6,11 +6,14 @@ vi.mock('@auto-graph/core', async (importOriginal) => {
     ...actual,
     createDynamoClient: vi.fn().mockReturnValue({}),
     AgentRunService: vi.fn(),
+    ProjectService: vi.fn(),
+    TaskGraphService: vi.fn(),
     enqueue: vi.fn().mockResolvedValue(undefined),
   };
 });
 
-import { AgentRunService, enqueue } from '@auto-graph/core';
+import { AgentRunService, ProjectService, ProjectType, TaskGraphService, enqueue } from '@auto-graph/core';
+import type { AgentRunItem, ProjectItem, TaskGraphItem, TaskNode } from '@auto-graph/core';
 import { handler } from '../reconcile-enqueuer.js';
 
 const baseEnv = {
@@ -26,12 +29,7 @@ const baseEnv = {
   LOG_LEVEL: 'info',
 };
 
-function makeAgentRunItem(overrides: Partial<{
-  runId: string;
-  projectId: string;
-  workerType: string;
-  startedAt: string;
-}> = {}) {
+function makeAgentRunItem(overrides: Partial<AgentRunItem> = {}): AgentRunItem {
   return {
     runId: 'run-stalled-1',
     projectId: 'proj-123',
@@ -39,13 +37,68 @@ function makeAgentRunItem(overrides: Partial<{
     workerType: 'writer',
     nodeId: 'node-1',
     status: 'RUNNING',
-    startedAt: new Date(Date.now() - 35 * 60 * 1000).toISOString(), // 35 minutes ago
+    startedAt: new Date(Date.now() - 35 * 60 * 1000).toISOString(),
     ...overrides,
+  };
+}
+
+function makeProject(overrides: Partial<ProjectItem> = {}): ProjectItem {
+  return {
+    projectId: 'proj-123',
+    status: 'WRITING',
+    config: {
+      projectId: 'proj-123',
+      projectType: ProjectType.NOVEL,
+      title: 'Test Book',
+      premise: 'A test premise',
+      genre: 'Fiction',
+      targetWordCount: 100000,
+      chapterCount: 10,
+      style: { voice: 'third-person', tense: 'past' as const, pov: 'third-limited' as const },
+      maxRevisionRounds: 3,
+      concurrencyLimit: 3,
+    },
+    repoName: 'test-book',
+    repoUrl: 'https://github.com/test/test-book',
+    createdAt: '2024-01-01T00:00:00.000Z',
+    updatedAt: '2024-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function makeNode(overrides: Partial<TaskNode> = {}): TaskNode {
+  return {
+    nodeId: 'node-1',
+    chapterNumber: 1,
+    title: 'Chapter 1',
+    status: 'PENDING',
+    dependencies: [],
+    revisionRound: 0,
+    ...overrides,
+  };
+}
+
+function makeTaskGraph(nodes: TaskNode[]): TaskGraphItem {
+  return {
+    projectId: 'proj-123',
+    version: 1,
+    nodes,
+    edges: [],
+    createdAt: '2024-01-01T00:00:00.000Z',
   };
 }
 
 let mockAgentRunServiceMethods: {
   listStalled: ReturnType<typeof vi.fn>;
+  get: ReturnType<typeof vi.fn>;
+};
+
+let mockProjectServiceMethods: {
+  listActive: ReturnType<typeof vi.fn>;
+};
+
+let mockTaskGraphServiceMethods: {
+  getLatest: ReturnType<typeof vi.fn>;
 };
 
 beforeEach(() => {
@@ -57,28 +110,36 @@ beforeEach(() => {
 
   mockAgentRunServiceMethods = {
     listStalled: vi.fn().mockResolvedValue([]),
+    get: vi.fn().mockResolvedValue(undefined),
   };
+  mockProjectServiceMethods = {
+    listActive: vi.fn().mockResolvedValue([]),
+  };
+  mockTaskGraphServiceMethods = {
+    getLatest: vi.fn().mockResolvedValue(undefined),
+  };
+
   vi.mocked(AgentRunService).mockImplementation(() => mockAgentRunServiceMethods as never);
+  vi.mocked(ProjectService).mockImplementation(() => mockProjectServiceMethods as never);
+  vi.mocked(TaskGraphService).mockImplementation(() => mockTaskGraphServiceMethods as never);
   vi.mocked(enqueue).mockResolvedValue(undefined);
 });
 
-describe('reconcile-enqueuer — no stalled runs', () => {
+// ---------------------------------------------------------------------------
+// Sweep 1: Stalled runs (existing behavior)
+// ---------------------------------------------------------------------------
+
+describe('reconcile-enqueuer — stalled runs sweep', () => {
   it('does not enqueue anything when no stalled runs exist', async () => {
-    mockAgentRunServiceMethods.listStalled.mockResolvedValueOnce([]);
-
     await handler(undefined);
-
     expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
   });
 
   it('calls listStalled once', async () => {
     await handler(undefined);
-
     expect(mockAgentRunServiceMethods.listStalled).toHaveBeenCalledOnce();
   });
-});
 
-describe('reconcile-enqueuer — with stalled runs', () => {
   it('enqueues a RECONCILE work item for each stalled run', async () => {
     const stalledRuns = [
       makeAgentRunItem({ runId: 'run-1', projectId: 'proj-a' }),
@@ -133,6 +194,243 @@ describe('reconcile-enqueuer — with stalled runs', () => {
     expect(vi.mocked(enqueue)).toHaveBeenCalledTimes(10);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Sweep 2: Stalled nodes heartbeat
+// ---------------------------------------------------------------------------
+
+describe('reconcile-enqueuer — stalled nodes heartbeat', () => {
+  it('skips heartbeat when no active projects exist', async () => {
+    mockProjectServiceMethods.listActive.mockResolvedValueOnce([]);
+
+    await handler(undefined);
+
+    expect(mockTaskGraphServiceMethods.getLatest).not.toHaveBeenCalled();
+    expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
+  });
+
+  it('skips nodes in PENDING or MERGED status', async () => {
+    const project = makeProject();
+    mockProjectServiceMethods.listActive.mockResolvedValueOnce([project]);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(
+      makeTaskGraph([
+        makeNode({ nodeId: 'n1', status: 'PENDING' }),
+        makeNode({ nodeId: 'n2', status: 'MERGED' }),
+      ]),
+    );
+
+    await handler(undefined);
+
+    expect(mockAgentRunServiceMethods.get).not.toHaveBeenCalled();
+    expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
+  });
+
+  it('skips nodes whose agent run is still RUNNING', async () => {
+    const project = makeProject();
+    mockProjectServiceMethods.listActive.mockResolvedValueOnce([project]);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(
+      makeTaskGraph([
+        makeNode({ nodeId: 'n1', status: 'WRITING', assignedRunId: 'run-1' }),
+      ]),
+    );
+    mockAgentRunServiceMethods.get.mockResolvedValueOnce(
+      makeAgentRunItem({ runId: 'run-1', status: 'RUNNING' }),
+    );
+
+    await handler(undefined);
+
+    expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
+  });
+
+  it('skips nodes whose agent run completed recently (<15 min ago)', async () => {
+    const project = makeProject();
+    mockProjectServiceMethods.listActive.mockResolvedValueOnce([project]);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(
+      makeTaskGraph([
+        makeNode({ nodeId: 'n1', status: 'WRITING', assignedRunId: 'run-1' }),
+      ]),
+    );
+    mockAgentRunServiceMethods.get.mockResolvedValueOnce(
+      makeAgentRunItem({
+        runId: 'run-1',
+        status: 'SUCCEEDED',
+        completedAt: new Date(Date.now() - 5 * 60 * 1000).toISOString(), // 5 min ago
+      }),
+    );
+
+    await handler(undefined);
+
+    expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
+  });
+
+  it('re-enqueues RECONCILE for node stuck in WRITING with completed run >15 min ago', async () => {
+    const project = makeProject();
+    mockProjectServiceMethods.listActive.mockResolvedValueOnce([project]);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(
+      makeTaskGraph([
+        makeNode({ nodeId: 'n1', status: 'WRITING', assignedRunId: 'run-1' }),
+      ]),
+    );
+    mockAgentRunServiceMethods.get.mockResolvedValueOnce(
+      makeAgentRunItem({
+        runId: 'run-1',
+        projectId: 'proj-123',
+        status: 'SUCCEEDED',
+        completedAt: new Date(Date.now() - 20 * 60 * 1000).toISOString(), // 20 min ago
+      }),
+    );
+
+    await handler(undefined);
+
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    const [, workItem, options] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(workItem).toEqual({
+      type: 'RECONCILE',
+      projectId: 'proj-123',
+      runId: 'run-1',
+    });
+    expect(options?.deduplicationId).toMatch(/^heartbeat-n1-\d+$/);
+  });
+
+  it('re-enqueues RECONCILE for node stuck in REVIEWING with FAILED run', async () => {
+    const project = makeProject();
+    mockProjectServiceMethods.listActive.mockResolvedValueOnce([project]);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(
+      makeTaskGraph([
+        makeNode({ nodeId: 'n1', status: 'REVIEWING', assignedRunId: 'run-1' }),
+      ]),
+    );
+    mockAgentRunServiceMethods.get.mockResolvedValueOnce(
+      makeAgentRunItem({
+        runId: 'run-1',
+        projectId: 'proj-123',
+        status: 'FAILED',
+        completedAt: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
+      }),
+    );
+
+    await handler(undefined);
+
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    const [, workItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(workItem).toEqual({
+      type: 'RECONCILE',
+      projectId: 'proj-123',
+      runId: 'run-1',
+    });
+  });
+
+  it('re-enqueues RECONCILE for node stuck in REVISING', async () => {
+    const project = makeProject();
+    mockProjectServiceMethods.listActive.mockResolvedValueOnce([project]);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(
+      makeTaskGraph([
+        makeNode({ nodeId: 'n1', status: 'REVISING', assignedRunId: 'run-1' }),
+      ]),
+    );
+    mockAgentRunServiceMethods.get.mockResolvedValueOnce(
+      makeAgentRunItem({
+        runId: 'run-1',
+        projectId: 'proj-123',
+        status: 'SUCCEEDED',
+        completedAt: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
+      }),
+    );
+
+    await handler(undefined);
+
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+  });
+
+  it('handles multiple stalled nodes across multiple projects', async () => {
+    const projectA = makeProject({ projectId: 'proj-a' });
+    const projectB = makeProject({ projectId: 'proj-b' });
+    mockProjectServiceMethods.listActive.mockResolvedValueOnce([projectA, projectB]);
+
+    const completedAt = new Date(Date.now() - 20 * 60 * 1000).toISOString();
+
+    mockTaskGraphServiceMethods.getLatest
+      .mockResolvedValueOnce(
+        makeTaskGraph([
+          makeNode({ nodeId: 'n1', status: 'WRITING', assignedRunId: 'run-a1' }),
+          makeNode({ nodeId: 'n2', status: 'MERGED' }), // should be skipped
+        ]),
+      )
+      .mockResolvedValueOnce(
+        makeTaskGraph([
+          makeNode({ nodeId: 'n3', status: 'REVIEWING', assignedRunId: 'run-b1' }),
+        ]),
+      );
+
+    mockAgentRunServiceMethods.get
+      .mockResolvedValueOnce(
+        makeAgentRunItem({ runId: 'run-a1', projectId: 'proj-a', status: 'SUCCEEDED', completedAt }),
+      )
+      .mockResolvedValueOnce(
+        makeAgentRunItem({ runId: 'run-b1', projectId: 'proj-b', status: 'SUCCEEDED', completedAt }),
+      );
+
+    await handler(undefined);
+
+    expect(vi.mocked(enqueue)).toHaveBeenCalledTimes(2);
+    const enqueuedItems = vi.mocked(enqueue).mock.calls.map(([, item]) => item);
+    expect(enqueuedItems).toContainEqual({ type: 'RECONCILE', projectId: 'proj-a', runId: 'run-a1' });
+    expect(enqueuedItems).toContainEqual({ type: 'RECONCILE', projectId: 'proj-b', runId: 'run-b1' });
+  });
+
+  it('skips nodes without assignedRunId', async () => {
+    const project = makeProject();
+    mockProjectServiceMethods.listActive.mockResolvedValueOnce([project]);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(
+      makeTaskGraph([
+        makeNode({ nodeId: 'n1', status: 'WRITING' }), // no assignedRunId
+      ]),
+    );
+
+    await handler(undefined);
+
+    expect(mockAgentRunServiceMethods.get).not.toHaveBeenCalled();
+    expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
+  });
+
+  it('skips when task graph not found for a project', async () => {
+    const project = makeProject();
+    mockProjectServiceMethods.listActive.mockResolvedValueOnce([project]);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(undefined);
+
+    await handler(undefined);
+
+    expect(mockAgentRunServiceMethods.get).not.toHaveBeenCalled();
+    expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
+  });
+
+  it('uses time-bucketed dedup IDs to prevent duplicate re-triggers', async () => {
+    const project = makeProject();
+    mockProjectServiceMethods.listActive.mockResolvedValueOnce([project]);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(
+      makeTaskGraph([
+        makeNode({ nodeId: 'node-abc', status: 'WRITING', assignedRunId: 'run-1' }),
+      ]),
+    );
+    mockAgentRunServiceMethods.get.mockResolvedValueOnce(
+      makeAgentRunItem({
+        runId: 'run-1',
+        status: 'SUCCEEDED',
+        completedAt: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
+      }),
+    );
+
+    await handler(undefined);
+
+    const [, , options] = vi.mocked(enqueue).mock.calls[0]!;
+    const expectedBucket = Math.floor(Date.now() / (15 * 60 * 1000));
+    expect(options?.deduplicationId).toBe(`heartbeat-node-abc-${expectedBucket}`);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Error handling
+// ---------------------------------------------------------------------------
 
 describe('reconcile-enqueuer — error handling', () => {
   it('throws when listStalled fails', async () => {

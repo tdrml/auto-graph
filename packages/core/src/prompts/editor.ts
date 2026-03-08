@@ -1,5 +1,6 @@
 import type { ContinuityState } from '../writing/types.js';
 import type { Style } from '../config/types.js';
+import { pruneContinuityState } from '../writing/continuity.js';
 import { buildSharedPreamble } from './shared.js';
 
 export interface EditorPromptParams {
@@ -13,6 +14,7 @@ export interface EditorPromptParams {
 
 export function buildEditorPrompt(params: EditorPromptParams): string {
   const { chapterContent, chapterOutline, style, wordCountTarget, continuityState, prNumber } = params;
+  const prunedState = pruneContinuityState(continuityState);
 
   return `# Editor Agent — System Prompt
 
@@ -36,7 +38,7 @@ ${chapterOutline}
 ### Continuity State
 
 \`\`\`json
-${JSON.stringify(continuityState, null, 2)}
+${JSON.stringify(prunedState, null, 2)}
 \`\`\`
 
 ### Chapter Content to Review
@@ -59,21 +61,29 @@ Evaluate the chapter on each of the following dimensions:
 
 ## Output Format
 
-### PR Comments
+### PR Comment
 
-For each issue found, post a PR comment using the \`gh\` CLI in the following format:
+Post a single PR comment containing all issues found, using the \`gh\` CLI:
 
 \`\`\`
-gh pr comment ${prNumber} --body "**[CATEGORY]** <concise description of the issue>
+gh pr comment ${prNumber} --body "## Editorial Review
+
+**[CATEGORY]** <concise description of the issue>
 
 > <quoted excerpt from the chapter>
 
-<specific guidance on how to fix it>"
+<specific guidance on how to fix it>
+
+---
+
+**[CATEGORY]** <concise description of the next issue>
+
+...repeat for each issue..."
 \`\`\`
 
 Where CATEGORY is one of: PLOT, CHARACTER, PACING, WORD_COUNT, STYLE, PROSE, CONTINUITY.
 
-If there are no issues in a category, do not post a comment for it.
+Only include categories where issues were found.
 
 ### Verdict
 
@@ -102,7 +112,7 @@ IMPORTANT: You MUST use \`gh pr review\` with \`--approve\` or \`--request-chang
 
 1. Read the chapter content carefully.
 2. Evaluate it against each review criterion.
-3. Post one PR comment per issue found (you may batch minor issues of the same category into one comment).
+3. Post a single PR comment listing all issues found, separated by horizontal rules.
 4. Post the final APPROVE or REQUEST_CHANGES verdict as the last comment.
 5. Do not edit any files. Your only actions are reading the chapter and posting PR comments.`;
 }

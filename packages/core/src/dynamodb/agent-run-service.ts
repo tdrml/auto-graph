@@ -6,7 +6,7 @@ const STALL_THRESHOLD_MS = 10 * 60 * 1000;
 
 export class AgentRunService {
   private readonly tableName: string;
-  private readonly projectIdIndex = 'projectId-index';
+  private readonly projectIdIndex = 'byProject';
 
   constructor(
     private readonly client: DynamoDBDocumentClient,
@@ -78,6 +78,19 @@ export class AgentRunService {
         IndexName: this.projectIdIndex,
         KeyConditionExpression: 'projectId = :projectId',
         ExpressionAttributeValues: { ':projectId': projectId },
+      }),
+    );
+    return (result.Items ?? []) as AgentRunItem[];
+  }
+
+  async listByNodeId(projectId: string, nodeId: string): Promise<AgentRunItem[]> {
+    const result = await this.client.send(
+      new QueryCommand({
+        TableName: this.tableName,
+        IndexName: this.projectIdIndex,
+        KeyConditionExpression: 'projectId = :projectId',
+        FilterExpression: 'nodeId = :nodeId',
+        ExpressionAttributeValues: { ':projectId': projectId, ':nodeId': nodeId },
       }),
     );
     return (result.Items ?? []) as AgentRunItem[];

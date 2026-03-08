@@ -55,6 +55,12 @@ export class MockProjectService {
     }
   }
 
+  async listActive(): Promise<ProjectItem[]> {
+    return Array.from(store.projects.values()).filter(
+      (p) => p.status === 'WRITING' || p.status === 'REVIEWING',
+    );
+  }
+
   async setComplete(projectId: string, totalWordCount: number, chapterCount: number): Promise<void> {
     const p = store.projects.get(projectId);
     if (p) {
@@ -171,6 +177,12 @@ export class MockAgentRunService {
     const cutoff = new Date(Date.now() - 10 * 60 * 1000).toISOString();
     return Array.from(store.agentRuns.values()).filter(
       (run) => run.status === 'RUNNING' && run.startedAt < cutoff,
+    );
+  }
+
+  async listByNodeId(projectId: string, nodeId: string): Promise<AgentRunItem[]> {
+    return Array.from(store.agentRuns.values()).filter(
+      (r) => r.projectId === projectId && r.nodeId === nodeId,
     );
   }
 

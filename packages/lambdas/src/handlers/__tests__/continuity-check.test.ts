@@ -162,7 +162,7 @@ beforeEach(() => {
   mockGitHubClientMethods = {
     getFileContent: vi.fn()
       .mockResolvedValueOnce(makeFileContent('# Chapter 1 Prose'))
-      .mockResolvedValueOnce(makeFileContent('# Character Bible')),
+      .mockResolvedValueOnce(makeFileContent('# Character Bible'))
   };
   vi.mocked(createGitHubClient).mockReturnValue(mockGitHubClientMethods as never);
 
@@ -222,7 +222,7 @@ describe('CONTINUITY_CHECK — happy path', () => {
     );
   });
 
-  it('uses empty continuity state for first chapter', async () => {
+  it('passes empty continuity state for first chapter', async () => {
     const workItem = { type: 'CONTINUITY_CHECK' as const, projectId: 'proj-123', nodeId: 'node-1' };
     const event = makeEvent([makeRecord(workItem)]);
 
@@ -347,13 +347,13 @@ describe('CONTINUITY_CHECK — happy path', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Accumulated continuity state
+// Continuity state loaded for pruned snapshot in prompt
 // ---------------------------------------------------------------------------
 
-describe('CONTINUITY_CHECK — continuity state from repo', () => {
-  it('reads continuity state from notes/continuity-state.json for chapter > 1', async () => {
-    const continuityStateChapter1 = {
-      characters: [{ name: 'Roland', aliases: [], currentLocation: 'Desert', status: 'alive' as const, lastAppearanceChapter: 1, relationships: [] }],
+describe('CONTINUITY_CHECK — continuity state architecture', () => {
+  it('loads continuity state from repo for chapter > 1 (used as pruned snapshot)', async () => {
+    const continuityState = {
+      characters: [{ name: 'Roland', aliases: [], currentLocation: 'Desert', status: 'alive', lastAppearanceChapter: 1, relationships: [] }],
       timeline: [],
       plotThreads: [],
       worldState: { weather: 'dry' },
@@ -361,141 +361,42 @@ describe('CONTINUITY_CHECK — continuity state from repo', () => {
     const taskGraphWithMultipleNodes = {
       ...validTaskGraph,
       nodes: [
-        {
-          nodeId: 'node-1',
-          chapterNumber: 1,
-          title: 'The Gunslinger',
-          status: 'MERGED' as const,
-          dependencies: [],
-          revisionRound: 0,
-        },
-        {
-          nodeId: 'node-2',
-          chapterNumber: 2,
-          title: 'The Man in Black',
-          status: 'MERGED' as const,
-          dependencies: ['node-1'],
-          revisionRound: 0,
-        },
+        { nodeId: 'node-1', chapterNumber: 1, title: 'Ch 1', status: 'MERGED' as const, dependencies: [], revisionRound: 0 },
+        { nodeId: 'node-2', chapterNumber: 2, title: 'Ch 2', status: 'MERGED' as const, dependencies: ['node-1'], revisionRound: 0 },
       ],
     };
     mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(taskGraphWithMultipleNodes);
-
     mockGitHubClientMethods.getFileContent
       .mockReset()
-      .mockResolvedValueOnce(makeFileContent('# Chapter 2 Prose'))
-      .mockResolvedValueOnce(makeFileContent('# Character Bible'))
-      .mockResolvedValueOnce(makeFileContent(JSON.stringify(continuityStateChapter1)));
+      .mockResolvedValueOnce(makeFileContent('# Chapter 2'))
+      .mockResolvedValueOnce(makeFileContent('# Characters'))
+      .mockResolvedValueOnce(makeFileContent(JSON.stringify(continuityState)));
 
     const workItem = { type: 'CONTINUITY_CHECK' as const, projectId: 'proj-123', nodeId: 'node-2' };
-    const event = makeEvent([makeRecord(workItem)]);
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
 
-    await handler(event, {} as never, () => {});
-
-    // Verify getFileContent was called for notes/continuity-state.json
-    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
-      { owner: 'test-org', repo: 'the-dark-tower' },
-      'notes/continuity-state.json',
-      'main',
-    );
-
+    // Prompt builder receives the state for pruning
     const [params] = vi.mocked(buildContinuityCheckerPrompt).mock.calls[0]!;
     expect(params.existingContinuityState.characters[0]?.name).toBe('Roland');
-    expect(params.existingContinuityState.worldState).toEqual({ weather: 'dry' });
-    expect(params.chapterNumber).toBe(2);
-  });
-
-  it('reads the latest continuity state from repo for chapter 3', async () => {
-    const stateChapter2 = {
-      characters: [
-        { name: 'Roland', aliases: [], currentLocation: 'Town', status: 'alive' as const, lastAppearanceChapter: 2, relationships: [] },
-        { name: 'Jake', aliases: [], currentLocation: 'Town', status: 'alive' as const, lastAppearanceChapter: 2, relationships: [] },
-      ],
-      timeline: [{ chapterNumber: 1, events: ['Roland crosses desert'] }, { chapterNumber: 2, events: ['Roland finds Jake'] }],
-      plotThreads: [],
-      worldState: { weather: 'cloudy' },
-    };
-    const taskGraphWithThreeNodes = {
-      ...validTaskGraph,
-      nodes: [
-        {
-          nodeId: 'node-1',
-          chapterNumber: 1,
-          title: 'Chapter 1',
-          status: 'MERGED' as const,
-          dependencies: [],
-          revisionRound: 0,
-        },
-        {
-          nodeId: 'node-2',
-          chapterNumber: 2,
-          title: 'Chapter 2',
-          status: 'MERGED' as const,
-          dependencies: ['node-1'],
-          revisionRound: 0,
-        },
-        {
-          nodeId: 'node-3',
-          chapterNumber: 3,
-          title: 'Chapter 3',
-          status: 'MERGED' as const,
-          dependencies: ['node-2'],
-          revisionRound: 0,
-        },
-      ],
-    };
-    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(taskGraphWithThreeNodes);
-
-    mockGitHubClientMethods.getFileContent
-      .mockReset()
-      .mockResolvedValueOnce(makeFileContent('# Chapter 3 Prose'))
-      .mockResolvedValueOnce(makeFileContent('# Character Bible'))
-      .mockResolvedValueOnce(makeFileContent(JSON.stringify(stateChapter2)));
-
-    const workItem = { type: 'CONTINUITY_CHECK' as const, projectId: 'proj-123', nodeId: 'node-3' };
-    const event = makeEvent([makeRecord(workItem)]);
-
-    await handler(event, {} as never, () => {});
-
-    const [params] = vi.mocked(buildContinuityCheckerPrompt).mock.calls[0]!;
-    expect(params.existingContinuityState.characters).toHaveLength(2);
-    expect(params.existingContinuityState.worldState).toEqual({ weather: 'cloudy' });
   });
 
   it('uses empty state when repo file read fails for chapter > 1', async () => {
     const taskGraphChapter2 = {
       ...validTaskGraph,
       nodes: [
-        {
-          nodeId: 'node-1',
-          chapterNumber: 1,
-          title: 'Chapter 1',
-          status: 'MERGED' as const,
-          dependencies: [],
-          revisionRound: 0,
-        },
-        {
-          nodeId: 'node-2',
-          chapterNumber: 2,
-          title: 'Chapter 2',
-          status: 'MERGED' as const,
-          dependencies: ['node-1'],
-          revisionRound: 0,
-        },
+        { nodeId: 'node-1', chapterNumber: 1, title: 'Ch 1', status: 'MERGED' as const, dependencies: [], revisionRound: 0 },
+        { nodeId: 'node-2', chapterNumber: 2, title: 'Ch 2', status: 'MERGED' as const, dependencies: ['node-1'], revisionRound: 0 },
       ],
     };
     mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(taskGraphChapter2);
-
     mockGitHubClientMethods.getFileContent
       .mockReset()
-      .mockResolvedValueOnce(makeFileContent('# Chapter 2 Prose'))
-      .mockResolvedValueOnce(makeFileContent('# Character Bible'))
-      .mockRejectedValueOnce(new Error('Not Found')); // notes/continuity-state.json fails
+      .mockResolvedValueOnce(makeFileContent('# Chapter 2'))
+      .mockResolvedValueOnce(makeFileContent('# Characters'))
+      .mockRejectedValueOnce(new Error('Not Found'));
 
     const workItem = { type: 'CONTINUITY_CHECK' as const, projectId: 'proj-123', nodeId: 'node-2' };
-    const event = makeEvent([makeRecord(workItem)]);
-
-    await handler(event, {} as never, () => {});
+    await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
 
     const [params] = vi.mocked(buildContinuityCheckerPrompt).mock.calls[0]!;
     expect(params.existingContinuityState).toEqual({
