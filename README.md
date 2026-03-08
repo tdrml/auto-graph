@@ -26,12 +26,23 @@ Each chapter goes through a writing loop:
 
 Continuity state (character positions, timeline, plot threads, established facts) propagates forward across chapters to maintain narrative coherence at scale. Chapters can run in parallel where the planner's dependency DAG allows.
 
+### Ad Hoc Editing
+
+Outside the chapter pipeline, you can make targeted edits to any book repo by creating an issue with a `refine` label:
+
+```
+Issue (refine label) → Refiner enriches plan → edit label added
+    → Issue-Editor implements changes as PR → Review → Revise (if needed) → Merge
+```
+
+The refiner agent analyzes the issue, identifies files to change, and adds acceptance criteria. The issue-editor then creates a branch, implements the changes, and opens a PR. The PR goes through the same automated review/revise loop used by the chapter pipeline. Repo locks are respected to prevent conflicts with in-progress chapter writes. Ad hoc edits use an `adhoc:owner/repo` project ID convention to keep state separate from the main pipeline.
+
 ## Architecture
 
 AWS-native serverless architecture:
 
-- **14 Lambda handlers** — one per pipeline stage, event-driven via SQS FIFO
-- **6 ECS Fargate workers** — long-running Claude Code CLI tasks (outliner, planner, writer, editor, reviser, continuity-checker)
+- **20 Lambda handlers** — one per pipeline stage, event-driven via SQS FIFO
+- **8 ECS Fargate task definitions** — long-running Claude Code CLI tasks (outliner, planner, writer, editor, reviser, continuity-checker, refiner, issue-editor)
 - **Step Functions** — orchestrates async ECS polling without busy-wait
 - **DynamoDB** — 5 tables (projects, task-graphs, agent-runs, task-outputs, repo-locks)
 - **SQS FIFO** — work-item queue with per-project message grouping
@@ -41,8 +52,8 @@ AWS-native serverless architecture:
 ```
 packages/
   core/       # Shared library: config, DynamoDB services, GitHub client, prompts, queue, writing utilities
-  lambdas/    # 14 Lambda handlers + integration tests
-  worker/     # ECS worker entrypoint + 6 worker types (Docker)
+  lambdas/    # 20 Lambda handlers + integration tests
+  worker/     # ECS worker entrypoint + 10 worker modules (Docker)
   cdk/        # AWS CDK infrastructure stack (10 constructs)
 ```
 
@@ -64,6 +75,11 @@ packages/
 | **continuity-check** | Launches continuity-checker ECS task, loads existing state from repo |
 | **trigger-next-chapter** | Finds ready nodes in dependency DAG, respects concurrency limit |
 | **final-review** | Audits all merged chapters, marks project complete |
+| **refine-issue** | Launches refiner ECS task to enrich an ad hoc edit issue with a detailed plan |
+| **edit-issue** | Acquires repo lock, launches issue-editor ECS task to implement changes and open a PR |
+| **review-edit** | Launches edit-reviewer ECS task to review ad hoc edit PR |
+| **revise-edit** | Launches edit-reviser ECS task with review feedback |
+| **merge-edit** | Squash-merges approved ad hoc edit PR, closes issue, releases repo lock |
 
 A **reconcile-enqueuer** (EventBridge schedule) runs every 5 minutes to detect stalled agent runs and re-enqueue them.
 
@@ -77,6 +93,10 @@ A **reconcile-enqueuer** (EventBridge schedule) runs every 5 minutes to detect s
 | **editor** | Reviews chapter for voice, tone, continuity — posts APPROVED or CHANGES_REQUESTED review |
 | **reviser** | Incorporates editorial feedback, pushes revisions to same branch |
 | **continuity-checker** | Audits cross-chapter consistency, produces state delta and report |
+| **refiner** | Enriches ad hoc edit issues with file-change plan and acceptance criteria |
+| **issue-editor** | Implements ad hoc edit changes on a branch and opens a PR |
+| **edit-reviewer** | Reviews ad hoc edit PR — posts APPROVED or CHANGES_REQUESTED verdict |
+| **edit-reviser** | Incorporates review feedback on ad hoc edit PR |
 
 Workers fetch system prompts from DynamoDB via `RUN_ID` and execute the Claude Code CLI. All workers run on 2 vCPU / 8 GB Fargate tasks.
 
@@ -114,8 +134,8 @@ The infrastructure is composed of 10 CDK constructs:
 | **queue** | SQS FIFO queue with per-project message grouping |
 | **registry** | ECR repository for worker Docker images |
 | **secrets** | Secrets Manager (GitHub App key, Claude OAuth token, webhook secret) |
-| **compute** | ECS Fargate cluster with 6 task definitions |
-| **functions** | 14 Lambda functions with least-privilege IAM roles |
+| **compute** | ECS Fargate cluster with 8 task definitions |
+| **functions** | 20 Lambda functions with least-privilege IAM roles |
 | **api** | API Gateway HTTP API (POST /webhooks/github) |
 | **orchestration** | Step Functions state machine for ECS task polling |
 | **monitoring** | CloudWatch alarms, dashboards, log groups |
