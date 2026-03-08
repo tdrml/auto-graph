@@ -23,11 +23,11 @@ interface TaskConfig {
 }
 
 const TASK_CONFIGS: TaskConfig[] = [
-  { name: 'outliner', cpu: 2048, memoryLimitMiB: 8192, timeoutMinutes: 30 },
-  { name: 'planner', cpu: 2048, memoryLimitMiB: 8192, timeoutMinutes: 15 },
-  { name: 'writer', cpu: 2048, memoryLimitMiB: 8192, timeoutMinutes: 30 },
+  { name: 'outliner', cpu: 2048, memoryLimitMiB: 8192, timeoutMinutes: 45 },
+  { name: 'planner', cpu: 2048, memoryLimitMiB: 8192, timeoutMinutes: 45 },
+  { name: 'writer', cpu: 2048, memoryLimitMiB: 8192, timeoutMinutes: 45 },
   { name: 'editor', cpu: 2048, memoryLimitMiB: 8192, timeoutMinutes: 15 },
-  { name: 'reviser', cpu: 2048, memoryLimitMiB: 8192, timeoutMinutes: 30 },
+  { name: 'reviser', cpu: 2048, memoryLimitMiB: 8192, timeoutMinutes: 45 },
   { name: 'continuity-checker', cpu: 2048, memoryLimitMiB: 8192, timeoutMinutes: 15 },
 ];
 
