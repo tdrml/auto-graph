@@ -277,20 +277,20 @@ describe('AutoGraphStack', () => {
       });
     });
 
-    it('creates refiner task def with 0.5 vCPU / 2 GB', () => {
+    it('creates refiner task def with 2 vCPU / 8 GB', () => {
       template.hasResourceProperties('AWS::ECS::TaskDefinition', {
         Family: 'test-refiner',
-        Cpu: '512',
-        Memory: '2048',
+        Cpu: '2048',
+        Memory: '8192',
         RequiresCompatibilities: ['FARGATE'],
       });
     });
 
-    it('creates issue-editor task def with 1 vCPU / 4 GB', () => {
+    it('creates issue-editor task def with 2 vCPU / 8 GB', () => {
       template.hasResourceProperties('AWS::ECS::TaskDefinition', {
         Family: 'test-issue-editor',
-        Cpu: '1024',
-        Memory: '4096',
+        Cpu: '2048',
+        Memory: '8192',
         RequiresCompatibilities: ['FARGATE'],
       });
     });
