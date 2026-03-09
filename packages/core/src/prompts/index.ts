@@ -16,4 +16,7 @@ export type { ReviserPromptParams } from './reviser.js';
 export { buildContinuityCheckerPrompt } from './continuity-checker.js';
 export type { ContinuityCheckerPromptParams } from './continuity-checker.js';
 
+export { buildAuditorPrompt } from './auditor.js';
+export type { AuditorPromptParams } from './auditor.js';
+
 export { buildSharedPreamble, GUARD_RAILS, CLI_INSTRUCTIONS, REPO_CONVENTIONS } from './shared.js';

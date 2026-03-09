@@ -11,7 +11,8 @@ A user creates a "kickoff" issue on the [orchestration repo](https://github.com/
 ```
 Kickoff Issue → Bootstrap Project → Create Repo → Generate Outline → Plan Chapters
     → Create Issues → Write Chapters (parallel batches) → Editorial Review
-    → Revise (if needed) → Merge → Continuity Check → Next Chapters → Final Review
+    → Revise (if needed) → Merge → Continuity Check → Next Chapters
+    → Continuity Audit → Final Review
 ```
 
 Each chapter goes through a writing loop:
@@ -30,8 +31,8 @@ Continuity state (character positions, timeline, plot threads, established facts
 
 AWS-native serverless architecture:
 
-- **14 Lambda handlers** — one per pipeline stage, event-driven via SQS FIFO
-- **6 ECS Fargate workers** — long-running Claude Code CLI tasks (outliner, planner, writer, editor, reviser, continuity-checker)
+- **15 Lambda handlers** — one per pipeline stage, event-driven via SQS FIFO
+- **7 ECS Fargate workers** — long-running Claude Code CLI tasks (outliner, planner, writer, editor, reviser, continuity-checker, auditor)
 - **Step Functions** — orchestrates async ECS polling without busy-wait
 - **DynamoDB** — 5 tables (projects, task-graphs, agent-runs, task-outputs, repo-locks)
 - **SQS FIFO** — work-item queue with per-project message grouping
@@ -41,8 +42,8 @@ AWS-native serverless architecture:
 ```
 packages/
   core/       # Shared library: config, DynamoDB services, GitHub client, prompts, queue, writing utilities
-  lambdas/    # 14 Lambda handlers + integration tests
-  worker/     # ECS worker entrypoint + 6 worker types (Docker)
+  lambdas/    # 15 Lambda handlers + integration tests
+  worker/     # ECS worker entrypoint + 7 worker types (Docker)
   cdk/        # AWS CDK infrastructure stack (10 constructs)
 ```
 
@@ -63,7 +64,8 @@ packages/
 | **merge-chapter** | Validates merge readiness, squash-merges PR, closes issue, releases repo lock |
 | **continuity-check** | Launches continuity-checker ECS task, loads existing state from repo |
 | **trigger-next-chapter** | Finds ready nodes in dependency DAG, respects concurrency limit |
-| **final-review** | Audits all merged chapters, marks project complete |
+| **continuity-audit** | Launches auditor ECS task for holistic full-book continuity audit after all chapters merge |
+| **final-review** | Tallies word counts, marks project complete |
 
 A **reconcile-enqueuer** (EventBridge schedule) runs every 5 minutes to detect stalled agent runs and re-enqueue them.
 
@@ -77,6 +79,7 @@ A **reconcile-enqueuer** (EventBridge schedule) runs every 5 minutes to detect s
 | **editor** | Reviews chapter for voice, tone, continuity — posts APPROVED or CHANGES_REQUESTED review |
 | **reviser** | Incorporates editorial feedback, pushes revisions to same branch |
 | **continuity-checker** | Audits cross-chapter consistency, produces state delta and report |
+| **auditor** | Performs holistic full-book continuity audit across all chapters (120-min timeout) |
 
 Workers fetch system prompts from DynamoDB via `RUN_ID` and execute the Claude Code CLI. All workers run on 2 vCPU / 8 GB Fargate tasks.
 
@@ -102,6 +105,8 @@ The continuity system tracks four dimensions across chapters, stored in `notes/c
 After each chapter merge, the continuity checker audits the chapter and produces a delta that is deterministically merged into the full state. The state is pruned (last 5 chapters of timeline/events) for the checker's prompt to manage token limits, but writers and editors receive the full state as context.
 
 Continuity checking is non-blocking — issues are documented in `notes/continuity-report-chapter-NN.md` but don't gate pipeline progress.
+
+After all chapters merge, a **full-book continuity audit** runs before final review. The auditor processes every chapter sequentially, building a cumulative world state and flagging long-range contradictions, unresolved plot threads, and accumulated drift that per-chapter checks can't catch. Results are compiled into `notes/continuity-audit-report.md`.
 
 ### CDK Constructs
 

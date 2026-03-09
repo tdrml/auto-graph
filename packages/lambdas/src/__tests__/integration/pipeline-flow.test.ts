@@ -129,7 +129,7 @@ describe('Full pipeline flow (1-chapter project)', () => {
     expect(project!.repoUrl).toBe('https://github.com/test-org/the-test-novel');
   });
 
-  it('runs the full pipeline end-to-end and enqueues FINAL_REVIEW', async () => {
+  it('runs the full pipeline end-to-end through CONTINUITY_AUDIT to FINAL_REVIEW', async () => {
     // Kick off from BOOTSTRAP_PROJECT
     pendingQueue.push({
       type: 'BOOTSTRAP_PROJECT',
@@ -143,10 +143,10 @@ describe('Full pipeline flow (1-chapter project)', () => {
     // Verify final pipeline output
     expect(pendingQueue).toHaveLength(0);
 
-    // Check that FINAL_REVIEW was the last thing "processed" — since runAll drains the queue,
-    // we verify via the enqueue mock call history
+    // Check that both CONTINUITY_AUDIT and FINAL_REVIEW were processed
     const { enqueue } = await import('@auto-graph/core');
     const allEnqueued = vi.mocked(enqueue).mock.calls.map(([, item]) => item);
+    expect(allEnqueued.some((item: unknown) => (item as { type: string }).type === 'CONTINUITY_AUDIT')).toBe(true);
     expect(allEnqueued.some((item: unknown) => (item as { type: string }).type === 'FINAL_REVIEW')).toBe(true);
 
     // Verify DynamoDB state: project created
@@ -196,6 +196,8 @@ describe('Full pipeline flow (1-chapter project)', () => {
       'CONTINUITY_CHECK',
       'RECONCILE', // continuity-checker
       'TRIGGER_NEXT_CHAPTER',
+      'CONTINUITY_AUDIT',
+      'RECONCILE', // auditor
       'FINAL_REVIEW',
     ];
 

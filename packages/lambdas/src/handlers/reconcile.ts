@@ -166,7 +166,13 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
     if (project) {
       await repoLockService.release(project.repoName);
 
-      if (agentRun.nodeId !== undefined) {
+      // Auditor failure should not block the pipeline — skip to FINAL_REVIEW
+      if (agentRun.workerType === 'auditor') {
+        await enqueue(config.SQS_QUEUE_URL_PREFIX, { type: 'FINAL_REVIEW', projectId });
+        logger.info('Enqueued FINAL_REVIEW despite auditor failure (feed-forward)', {
+          projectId, runId,
+        });
+      } else if (agentRun.nodeId !== undefined) {
         const taskGraph = await taskGraphService.getLatest(projectId);
         if (taskGraph) {
           const node = taskGraph.nodes.find((n) => n.nodeId === agentRun.nodeId);
@@ -514,6 +520,17 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
         projectId,
         runId,
         nodeId,
+      });
+      break;
+    }
+
+    case 'auditor': {
+      // Auditor completed the full-book continuity audit — proceed to final review
+      await enqueue(config.SQS_QUEUE_URL_PREFIX, { type: 'FINAL_REVIEW', projectId });
+
+      logger.info('Auditor succeeded, enqueued FINAL_REVIEW', {
+        projectId,
+        runId,
       });
       break;
     }

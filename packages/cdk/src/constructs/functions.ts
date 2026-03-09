@@ -50,6 +50,7 @@ const SQS_HANDLERS: SqsHandlerConfig[] = [
   { name: 'revise-chapter', timeout: 60 },
   { name: 'merge-chapter', timeout: 60 },
   { name: 'continuity-check', timeout: 60 },
+  { name: 'continuity-audit', timeout: 60 },
   { name: 'final-review', timeout: 60 },
 ];
 
@@ -68,6 +69,7 @@ const ECS_LAUNCHING_HANDLERS = new Set([
   'review-chapter',
   'revise-chapter',
   'continuity-check',
+  'continuity-audit',
 ]);
 
 export class AutoGraphFunctions extends Construct {

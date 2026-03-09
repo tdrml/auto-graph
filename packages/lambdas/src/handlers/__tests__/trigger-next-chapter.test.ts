@@ -274,7 +274,7 @@ describe('TRIGGER_NEXT_CHAPTER — happy path', () => {
     expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
   });
 
-  it('enqueues FINAL_REVIEW when no chapters are ready and no chapters are active', async () => {
+  it('enqueues CONTINUITY_AUDIT when no chapters are ready and no chapters are active', async () => {
     mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(allMergedGraph);
     mockTaskGraphServiceMethods.getReadyNodes.mockResolvedValueOnce([]);
 
@@ -285,13 +285,13 @@ describe('TRIGGER_NEXT_CHAPTER — happy path', () => {
 
     expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
     const [, item] = vi.mocked(enqueue).mock.calls[0]!;
-    expect(item.type).toBe('FINAL_REVIEW');
-    if (item.type === 'FINAL_REVIEW') {
+    expect(item.type).toBe('CONTINUITY_AUDIT');
+    if (item.type === 'CONTINUITY_AUDIT') {
       expect(item.projectId).toBe('proj-123');
     }
   });
 
-  it('does not enqueue FINAL_REVIEW when there are still active chapters', async () => {
+  it('does not enqueue CONTINUITY_AUDIT when there are still active chapters', async () => {
     // All chapters WRITING — should NOT enqueue FINAL_REVIEW
     const allWritingGraph = {
       ...allPendingGraph,

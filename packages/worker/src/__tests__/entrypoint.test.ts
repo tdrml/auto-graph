@@ -60,6 +60,11 @@ vi.mock('../workers/continuity-checker.js', () => ({
   finalize: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock('../workers/auditor.js', () => ({
+  prepare: vi.fn().mockResolvedValue(undefined),
+  finalize: vi.fn().mockResolvedValue(undefined),
+}));
+
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { exec, spawn } from '../exec.js';
@@ -209,6 +214,12 @@ describe('loadWorker', () => {
 
   it('loads the continuity-checker worker', async () => {
     const worker = await loadWorker('continuity-checker');
+    expect(typeof worker.prepare).toBe('function');
+    expect(typeof worker.finalize).toBe('function');
+  });
+
+  it('loads the auditor worker', async () => {
+    const worker = await loadWorker('auditor');
     expect(typeof worker.prepare).toBe('function');
     expect(typeof worker.finalize).toBe('function');
   });

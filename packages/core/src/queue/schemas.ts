@@ -78,6 +78,11 @@ export const ReconcileSweepSchema = z.object({
   type: z.literal('RECONCILE_SWEEP'),
 });
 
+export const ContinuityAuditSchema = z.object({
+  type: z.literal('CONTINUITY_AUDIT'),
+  projectId: z.string().min(1),
+});
+
 export const FinalReviewSchema = z.object({
   type: z.literal('FINAL_REVIEW'),
   projectId: z.string().min(1),
@@ -95,6 +100,7 @@ export const WorkItemSchema = z.discriminatedUnion('type', [
   ReviseChapterSchema,
   MergeChapterSchema,
   ContinuityCheckSchema,
+  ContinuityAuditSchema,
   TriggerNextChapterSchema,
   ReconcileSweepSchema,
   FinalReviewSchema,

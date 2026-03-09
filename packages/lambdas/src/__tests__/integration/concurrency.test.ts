@@ -155,14 +155,14 @@ describe('Concurrency limit (trigger-next-chapter)', () => {
     );
     expect(triggered).toHaveLength(0);
 
-    // No FINAL_REVIEW either (there are still active chapters)
-    const finalReview = pendingQueue.filter(
-      (item) => (item as { type: string }).type === 'FINAL_REVIEW',
+    // No CONTINUITY_AUDIT either (there are still active chapters)
+    const continuityAudit = pendingQueue.filter(
+      (item) => (item as { type: string }).type === 'CONTINUITY_AUDIT',
     );
-    expect(finalReview).toHaveLength(0);
+    expect(continuityAudit).toHaveLength(0);
   });
 
-  it('enqueues FINAL_REVIEW when no chapters are active and none are ready', async () => {
+  it('enqueues CONTINUITY_AUDIT when no chapters are active and none are ready', async () => {
     // All chapters MERGED — pipeline is complete
     const nodes = [
       makeChapterNode('node-1', 1, { status: 'MERGED' }),
@@ -179,7 +179,7 @@ describe('Concurrency limit (trigger-next-chapter)', () => {
     await dispatch({ type: 'TRIGGER_NEXT_CHAPTER', projectId: PROJECT_ID });
 
     expect(pendingQueue).toHaveLength(1);
-    expect((pendingQueue[0] as { type: string }).type).toBe('FINAL_REVIEW');
+    expect((pendingQueue[0] as { type: string }).type).toBe('CONTINUITY_AUDIT');
   });
 
   it('only triggers ready chapters (those whose dependencies are MERGED)', async () => {

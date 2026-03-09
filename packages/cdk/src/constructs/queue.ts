@@ -15,6 +15,7 @@ export const MESSAGE_TYPES = [
   'revise-chapter',
   'merge-chapter',
   'continuity-check',
+  'continuity-audit',
   'final-review',
 ] as const;
 
