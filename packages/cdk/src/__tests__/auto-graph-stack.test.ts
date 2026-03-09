@@ -30,8 +30,9 @@ describe('AutoGraphStack', () => {
       template.resourceCountIs('AWS::EC2::Subnet', 4);
     });
 
-    it('creates exactly 1 NAT gateway', () => {
-      template.resourceCountIs('AWS::EC2::NatGateway', 1);
+    it('creates exactly 1 NAT instance (instead of NAT gateway)', () => {
+      template.resourceCountIs('AWS::EC2::NatGateway', 0);
+      template.resourceCountIs('AWS::EC2::Instance', 1);
     });
 
     it('creates an internet gateway', () => {
