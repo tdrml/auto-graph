@@ -166,8 +166,30 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
     if (project) {
       await repoLockService.release(project.repoName);
 
-      // Auditor failure should not block the pipeline — skip to FINAL_REVIEW
+      // Auditor failure should not block the pipeline — create a GitHub issue
+      // for visibility, then skip to FINAL_REVIEW
       if (agentRun.workerType === 'auditor') {
+        const github = createGitHubClient(config.GITHUB_TOKEN, logger);
+        const repo = { owner: config.GITHUB_ORG, repo: project.repoName };
+        await github.createIssue(
+          repo,
+          `Continuity audit failed (run ${runId})`,
+          [
+            `The full-book continuity audit ECS task failed with exit code \`${exitCode}\`.`,
+            '',
+            '**Details:**',
+            `- **Project:** \`${projectId}\``,
+            `- **Run ID:** \`${runId}\``,
+            `- **Exit code:** \`${exitCode}\``,
+            '',
+            'The pipeline has continued to final review. Check CloudWatch logs for the ECS task to diagnose the failure.',
+            '',
+            '_This issue was created automatically by auto-graph._',
+          ].join('\n'),
+          [`project:${projectId}`, 'audit-failure'],
+        );
+        logger.info('Created GitHub issue for auditor failure', { projectId, runId });
+
         await enqueue(config.SQS_QUEUE_URL_PREFIX, { type: 'FINAL_REVIEW', projectId });
         logger.info('Enqueued FINAL_REVIEW despite auditor failure (feed-forward)', {
           projectId, runId,
