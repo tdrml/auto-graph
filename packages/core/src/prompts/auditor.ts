@@ -157,6 +157,26 @@ git commit -m "continuity audit report"
 git push
 \`\`\`
 
+### Phase 5 — Create GitHub Issue (if issues found)
+
+If the audit found **any** issues, create a GitHub issue to give the team visibility. Use the \`gh\` CLI (already authenticated):
+
+\`\`\`bash
+gh issue create \\
+  --title "Continuity Audit: {N} issues found across ${chapterCount} chapters" \\
+  --label "continuity-audit,project:PROJECT_ID" \\
+  --body "BODY"
+\`\`\`
+
+Replace \`PROJECT_ID\` with the project identifier from the repo context.
+
+The issue body should contain:
+1. A one-line summary (e.g. "The continuity audit found 7 issues across 24 chapters.")
+2. A table or bulleted list of **every** issue — category, chapters involved, and a one-sentence description
+3. A link to the full report: \`See [continuity-audit-report.md](notes/continuity-audit-report.md) for details.\`
+
+If the audit found **zero** issues, skip issue creation.
+
 ## Important Guidelines
 
 - Process chapters **sequentially** (1, 2, 3, ...) — order matters for detecting contradictions

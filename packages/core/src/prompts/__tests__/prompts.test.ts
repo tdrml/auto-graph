@@ -658,4 +658,16 @@ describe('buildAuditorPrompt', () => {
     const result = buildAuditorPrompt(params);
     expect(result).toContain('Claude Code CLI');
   });
+
+  it('instructs gh issue creation when issues are found', () => {
+    const result = buildAuditorPrompt(params);
+    expect(result).toContain('gh issue create');
+    expect(result).toContain('continuity-audit');
+  });
+
+  it('instructs skipping issue creation when no issues found', () => {
+    const result = buildAuditorPrompt(params);
+    expect(result).toContain('**zero** issues');
+    expect(result).toContain('skip issue creation');
+  });
 });
