@@ -56,11 +56,11 @@ export const handler = withSQSHandler(async (workItem, context) => {
     }
   } else if (readyNodes.length === 0 && activeCount === 0) {
     await enqueue(config.SQS_QUEUE_URL_PREFIX, {
-      type: 'FINAL_REVIEW',
+      type: 'CONTINUITY_AUDIT',
       projectId,
     });
 
-    logger.info('All chapters complete, enqueued FINAL_REVIEW', { projectId });
+    logger.info('All chapters complete, enqueued CONTINUITY_AUDIT', { projectId });
   } else {
     logger.info('No available slots for new chapters', {
       projectId,

@@ -5,6 +5,7 @@ import { buildWriterPrompt } from '../writer.js';
 import { buildEditorPrompt } from '../editor.js';
 import { buildReviserPrompt } from '../reviser.js';
 import { buildContinuityCheckerPrompt } from '../continuity-checker.js';
+import { buildAuditorPrompt } from '../auditor.js';
 import { buildSharedPreamble, GUARD_RAILS, CLI_INSTRUCTIONS, REPO_CONVENTIONS } from '../shared.js';
 import { ProjectType } from '../../config/schemas.js';
 import type { ContinuityState } from '../../writing/types.js';
@@ -584,5 +585,89 @@ describe('buildContinuityCheckerPrompt', () => {
     const result = buildContinuityCheckerPrompt({ ...params, chapterNumber: 15 });
     expect(result).toContain('continuity-report-chapter-15.md');
     expect(result).toContain('Chapter 15');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildAuditorPrompt
+// ---------------------------------------------------------------------------
+
+describe('buildAuditorPrompt', () => {
+  const params: Parameters<typeof buildAuditorPrompt>[0] = {
+    chapterCount: 80,
+    repoName: 'the-dark-tower',
+  };
+
+  it('returns a non-empty string', () => {
+    const result = buildAuditorPrompt(params);
+    expect(result.length).toBeGreaterThan(0);
+  });
+
+  it('includes the chapter count', () => {
+    const result = buildAuditorPrompt(params);
+    expect(result).toContain('80');
+  });
+
+  it('includes the repo name', () => {
+    const result = buildAuditorPrompt(params);
+    expect(result).toContain('the-dark-tower');
+  });
+
+  it('includes issue categories', () => {
+    const result = buildAuditorPrompt(params);
+    expect(result).toContain('CONTRADICTION');
+    expect(result).toContain('UNRESOLVED_THREAD');
+    expect(result).toContain('TIMELINE_ERROR');
+    expect(result).toContain('CHARACTER_INCONSISTENCY');
+    expect(result).toContain('LOCATION_ERROR');
+  });
+
+  it('references the world state file', () => {
+    const result = buildAuditorPrompt(params);
+    expect(result).toContain('world-state.json');
+  });
+
+  it('references the audit report file', () => {
+    const result = buildAuditorPrompt(params);
+    expect(result).toContain('continuity-audit-report.md');
+  });
+
+  it('references the audit workspace directory', () => {
+    const result = buildAuditorPrompt(params);
+    expect(result).toContain('notes/audit-workspace');
+  });
+
+  it('instructs sequential chapter processing', () => {
+    const result = buildAuditorPrompt(params);
+    expect(result).toContain('sequentially');
+  });
+
+  it('instructs not to modify manuscript files', () => {
+    const result = buildAuditorPrompt(params);
+    expect(result).toContain('not');
+    expect(result).toContain('modify');
+    expect(result).toContain('manuscript');
+  });
+
+  it('includes shared guard rails', () => {
+    const result = buildAuditorPrompt(params);
+    expect(result).toContain('Guard Rails');
+  });
+
+  it('includes shared CLI instructions', () => {
+    const result = buildAuditorPrompt(params);
+    expect(result).toContain('Claude Code CLI');
+  });
+
+  it('instructs gh issue creation when issues are found', () => {
+    const result = buildAuditorPrompt(params);
+    expect(result).toContain('gh issue create');
+    expect(result).toContain('continuity-audit');
+  });
+
+  it('instructs skipping issue creation when no issues found', () => {
+    const result = buildAuditorPrompt(params);
+    expect(result).toContain('**zero** issues');
+    expect(result).toContain('skip issue creation');
   });
 });

@@ -16,6 +16,10 @@ import {
   prepare as continuityPrepare,
   finalize as continuityFinalize,
 } from '../workers/continuity-checker.js';
+import {
+  prepare as auditorPrepare,
+  finalize as auditorFinalize,
+} from '../workers/auditor.js';
 
 const baseEnv: WorkerEnv = {
   SYSTEM_PROMPT: Buffer.from('test prompt').toString('base64'),
@@ -263,6 +267,22 @@ describe('continuity-checker worker', () => {
 
   it('finalize does nothing', async () => {
     await continuityFinalize('/tmp/repo', baseEnv);
+    expect(vi.mocked(exec)).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Auditor worker
+// ---------------------------------------------------------------------------
+
+describe('auditor worker', () => {
+  it('prepare does nothing', async () => {
+    await auditorPrepare('/tmp/repo', baseEnv);
+    expect(vi.mocked(exec)).not.toHaveBeenCalled();
+  });
+
+  it('finalize does nothing', async () => {
+    await auditorFinalize('/tmp/repo', baseEnv);
     expect(vi.mocked(exec)).not.toHaveBeenCalled();
   });
 });

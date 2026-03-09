@@ -66,6 +66,7 @@ import {
   MOCK_TASK_ARN,
 } from './helpers/test-data.js';
 import { dispatch } from './helpers/pipeline-runner.js';
+import { getECSTaskStatus } from '../../shared/index.js';
 
 beforeAll(() => {
   for (const [key, value] of Object.entries(BASE_ENV)) {
@@ -306,5 +307,48 @@ describe('Continuity state propagation', () => {
 
     expect(pendingQueue).toHaveLength(1);
     expect((pendingQueue[0] as { type: string }).type).toBe('TRIGGER_NEXT_CHAPTER');
+  });
+});
+
+describe('Auditor failure creates GitHub issue', () => {
+  it('creates a GitHub issue and enqueues FINAL_REVIEW when auditor ECS task fails', async () => {
+    // Override getECSTaskStatus to return a failure for this test
+    vi.mocked(getECSTaskStatus).mockResolvedValueOnce({ status: 'STOPPED', exitCode: 1 });
+
+    store.projects.set(PROJECT_ID, makeProjectItem({ status: 'WRITING' }));
+    const node1 = makeChapterNode('node-1', 1, { status: 'MERGED' });
+    store.taskGraphsByProjectVersion.set(PROJECT_ID, new Map([[2, makeTaskGraphItem([node1])]]));
+    store.taskGraphLatestVersion.set(PROJECT_ID, 2);
+
+    const runId = 'run-auditor-fail';
+    store.agentRuns.set(runId, {
+      runId,
+      projectId: PROJECT_ID,
+      taskArn: MOCK_TASK_ARN,
+      workerType: 'auditor',
+      status: 'RUNNING',
+      startedAt: new Date().toISOString(),
+    });
+
+    await dispatch({ type: 'RECONCILE', projectId: PROJECT_ID, runId });
+
+    // Should have created a GitHub issue for the failure
+    expect(mockGitHub.createIssue).toHaveBeenCalledOnce();
+    const [repo, title, body, labels] = mockGitHub.createIssue.mock.calls[0]!;
+    expect(repo).toEqual({ owner: 'test-org', repo: 'the-test-novel' });
+    expect(title).toContain('Continuity audit failed');
+    expect(title).toContain(runId);
+    expect(body).toContain('exit code `1`');
+    expect(body).toContain(PROJECT_ID);
+    expect(labels).toContain('audit-failure');
+    expect(labels).toContain(`project:${PROJECT_ID}`);
+
+    // Should still enqueue FINAL_REVIEW (feed-forward)
+    expect(pendingQueue).toHaveLength(1);
+    expect((pendingQueue[0] as { type: string }).type).toBe('FINAL_REVIEW');
+
+    // Agent run should be marked FAILED
+    const agentRun = store.agentRuns.get(runId)!;
+    expect(agentRun.status).toBe('FAILED');
   });
 });
