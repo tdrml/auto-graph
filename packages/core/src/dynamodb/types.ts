@@ -83,6 +83,7 @@ export type AgentRunStatus =
   | 'RUNNING'
   | 'SUCCEEDED'
   | 'FAILED'
+  | 'RATE_LIMITED'
   | 'TIMED_OUT';
 
 export interface AgentRunItem {

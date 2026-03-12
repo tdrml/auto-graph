@@ -220,3 +220,29 @@ export class MockTaskOutputService {
     store.taskOutputs.push({ ...item });
   }
 }
+
+/**
+ * In-memory mock for the rate-limit circuit breaker. Always reports
+ * "not active" so integration tests run without backoff.
+ */
+export class MockRateLimitService {
+  constructor(_client: unknown, _prefix: string) {}
+
+  async getBackoff() {
+    return undefined;
+  }
+
+  async isActive() {
+    return false;
+  }
+
+  async tripBreaker(_now: string) {
+    return { backoffUntil: '', consecutiveFailures: 0, isFirstTrip: false, exhausted: false };
+  }
+
+  async resetBackoff() {}
+
+  async listRateLimitedRuns(_tableName: string) {
+    return [];
+  }
+}

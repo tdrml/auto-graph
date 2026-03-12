@@ -295,8 +295,8 @@ describe('AutoGraphStack', () => {
   });
 
   describe('Lambda functions', () => {
-    it('creates 16 Lambda functions', () => {
-      template.resourceCountIs('AWS::Lambda::Function', 16);
+    it('creates 17 Lambda functions', () => {
+      template.resourceCountIs('AWS::Lambda::Function', 17);
     });
 
     it('webhook-handler has correct runtime and memory', () => {
@@ -339,23 +339,31 @@ describe('AutoGraphStack', () => {
   });
 
   describe('Step Functions', () => {
-    it('creates exactly 1 state machine', () => {
-      template.resourceCountIs('AWS::StepFunctions::StateMachine', 1);
+    it('creates exactly 2 state machines', () => {
+      template.resourceCountIs('AWS::StepFunctions::StateMachine', 2);
     });
 
-    it('names the state machine with the prefix', () => {
+    it('names the ECS poller state machine with the prefix', () => {
       template.hasResourceProperties('AWS::StepFunctions::StateMachine', {
         StateMachineName: 'test-ecs-poller',
       });
     });
 
-    it('state machine definition includes Wait, LambdaInvoke, and Choice states', () => {
+    it('names the rate limit waiter state machine with the prefix', () => {
+      template.hasResourceProperties('AWS::StepFunctions::StateMachine', {
+        StateMachineName: 'test-rate-limit-waiter',
+      });
+    });
+
+    it('ECS poller definition includes Wait, LambdaInvoke, and Choice states', () => {
       // DefinitionString is an Fn::Join intrinsic (not a plain string) because it
       // contains token references to the Lambda ARN. Extract the joined parts and
       // parse the resulting JSON to verify the state machine structure.
       const machines = template.findResources('AWS::StepFunctions::StateMachine');
-      const machine = Object.values(machines)[0]!;
-      const defParts = machine.Properties.DefinitionString['Fn::Join'];
+      const ecsPoller = Object.values(machines).find(
+        (m) => m.Properties.StateMachineName === 'test-ecs-poller',
+      )!;
+      const defParts = ecsPoller.Properties.DefinitionString['Fn::Join'];
       expect(defParts).toBeDefined();
       const jsonStr = defParts[1]
         .map((part: unknown) => (typeof part === 'string' ? part : '__TOKEN__'))
@@ -367,16 +375,38 @@ describe('AutoGraphStack', () => {
       expect(definition.States.TaskSucceeded).toMatchObject({ Type: 'Succeed' });
       expect(definition.States.TaskFailed).toMatchObject({ Type: 'Fail' });
     });
+
+    it('rate limit waiter definition includes Wait and LambdaInvoke states', () => {
+      const machines = template.findResources('AWS::StepFunctions::StateMachine');
+      const waiter = Object.values(machines).find(
+        (m) => m.Properties.StateMachineName === 'test-rate-limit-waiter',
+      )!;
+      const defParts = waiter.Properties.DefinitionString['Fn::Join'];
+      expect(defParts).toBeDefined();
+      const jsonStr = defParts[1]
+        .map((part: unknown) => (typeof part === 'string' ? part : '__TOKEN__'))
+        .join(defParts[0]);
+      const definition = JSON.parse(jsonStr);
+      expect(definition.States.WaitForBackoff).toMatchObject({ Type: 'Wait' });
+      expect(definition.States.InvokeRecovery).toMatchObject({ Type: 'Task' });
+      expect(definition.States.RecoveryDone).toMatchObject({ Type: 'Succeed' });
+    });
   });
 
   describe('SNS', () => {
-    it('creates exactly 1 SNS topic for alerts', () => {
-      template.resourceCountIs('AWS::SNS::Topic', 1);
+    it('creates exactly 2 SNS topics (alerts + rate-limit-alerts)', () => {
+      template.resourceCountIs('AWS::SNS::Topic', 2);
     });
 
-    it('names the topic with the prefix', () => {
+    it('names the alerts topic with the prefix', () => {
       template.hasResourceProperties('AWS::SNS::Topic', {
         TopicName: 'test-alerts',
+      });
+    });
+
+    it('names the rate limit alerts topic with the prefix', () => {
+      template.hasResourceProperties('AWS::SNS::Topic', {
+        TopicName: 'test-rate-limit-alerts',
       });
     });
   });

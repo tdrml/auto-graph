@@ -106,6 +106,11 @@ export const handler = async (_event: unknown): Promise<void> => {
         continue;
       }
 
+      // Rate-limited — the recovery Lambda will re-enqueue when backoff expires
+      if (agentRun.status === 'RATE_LIMITED') {
+        continue;
+      }
+
       // Run completed recently — give normal flow time to process
       const completedAt = agentRun.completedAt
         ? new Date(agentRun.completedAt).getTime()

@@ -1,5 +1,6 @@
 import { Stack, StackProps } from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
+import * as sns from 'aws-cdk-lib/aws-sns';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import { Construct } from 'constructs';
 import { Database } from '../constructs/database.js';
@@ -29,6 +30,7 @@ export class AutoGraphStack extends Stack {
   public readonly api: AutoGraphApi;
   public readonly orchestration: Orchestration;
   public readonly monitoring: Monitoring;
+  public readonly rateLimitAlertsTopic: sns.Topic;
 
   constructor(scope: Construct, id: string, props: AutoGraphStackProps) {
     super(scope, id, props);
@@ -52,6 +54,12 @@ export class AutoGraphStack extends Stack {
       vpcId,
       availabilityZones,
       privateSubnetIds,
+    });
+
+    // Create the rate-limit alerts SNS topic BEFORE Functions and Orchestration
+    // so both can reference it without creating cyclic dependencies.
+    this.rateLimitAlertsTopic = new sns.Topic(this, 'RateLimitAlertsTopic', {
+      topicName: `${prefix}-rate-limit-alerts`,
     });
 
     this.database = new Database(this, 'Database', { prefix });
@@ -91,10 +99,22 @@ export class AutoGraphStack extends Stack {
     this.orchestration = new Orchestration(this, 'Orchestration', {
       prefix,
       reconcileFn: this.functions.reconcileFn,
+      recoveryFn: this.functions.recoveryFn,
     });
 
     // Propagate the state machine ARN to all ECS-launching Lambda functions
     this.functions.setStateMachineArn(this.orchestration.stateMachine.stateMachineArn);
+
+    // Wire the rate-limit circuit breaker ARNs to reconcile + recovery Lambdas.
+    // Pass the literal waiter name to avoid a CFn cyclic dependency — the
+    // recovery Lambda is invoked BY the waiter SFN, so we must not reference
+    // the SFN resource from the Lambda's environment/IAM.
+    const waiterName = `${prefix}-rate-limit-waiter`;
+    this.functions.setRateLimitArns(
+      this.orchestration.rateLimitWaiter.stateMachineArn,
+      waiterName,
+      this.rateLimitAlertsTopic.topicArn,
+    );
 
     this.monitoring = new Monitoring(this, 'Monitoring', {
       prefix,
