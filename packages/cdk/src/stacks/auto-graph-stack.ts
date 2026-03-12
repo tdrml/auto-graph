@@ -45,7 +45,7 @@ export class AutoGraphStack extends Stack {
     const privateSubnetIds = privateSubnetIdsRaw.split(',');
     // Pad to match AZ count during CDK's dummy-value synthesis pass
     while (privateSubnetIds.length < availabilityZones.length) {
-      privateSubnetIds.push(privateSubnetIds[0]);
+      privateSubnetIds.push(privateSubnetIds[0]!);
     }
 
     const vpc = ec2.Vpc.fromVpcAttributes(this, 'SharedVpc', {

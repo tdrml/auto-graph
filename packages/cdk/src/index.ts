@@ -4,7 +4,6 @@ export { ComputeCluster } from './constructs/compute.js';
 export { Database } from './constructs/database.js';
 export { AutoGraphFunctions } from './constructs/functions.js';
 export { Monitoring } from './constructs/monitoring.js';
-export { Network } from './constructs/network.js';
 export { Orchestration } from './constructs/orchestration.js';
 export { QueueConstruct } from './constructs/queue.js';
 export { Registry } from './constructs/registry.js';
