@@ -52,8 +52,8 @@ const baseEnv = {
   ALERTS_TOPIC_ARN: 'arn:aws:sns:us-east-1:123:test-rate-limit-alerts',
 };
 
-function makeRateLimitedRun(overrides: Partial<AgentRunItem> = {}): AgentRunItem {
-  return {
+function makeRateLimitedRun(overrides: Record<string, unknown> = {}): AgentRunItem {
+  const base: Record<string, unknown> = {
     runId: 'run-1',
     projectId: 'proj-123',
     taskArn: 'arn:aws:ecs:us-east-1:123:task/test/task-1',
@@ -62,7 +62,12 @@ function makeRateLimitedRun(overrides: Partial<AgentRunItem> = {}): AgentRunItem
     status: 'RATE_LIMITED',
     startedAt: '2024-01-01T00:00:00.000Z',
     ...overrides,
-  } as AgentRunItem;
+  };
+  // Strip undefined values to satisfy exactOptionalPropertyTypes
+  for (const key of Object.keys(base)) {
+    if (base[key] === undefined) delete base[key];
+  }
+  return base as unknown as AgentRunItem;
 }
 
 const validTaskGraph = {
