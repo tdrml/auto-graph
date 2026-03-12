@@ -10,6 +10,7 @@ vi.mock('@auto-graph/core', async (importOriginal) => {
     TaskGraphService: vi.fn(),
     AgentRunService: vi.fn(),
     RepoLockService: vi.fn(),
+    RateLimitService: vi.fn(),
     createGitHubClient: vi.fn(),
     enqueue: vi.fn().mockResolvedValue(undefined),
     validateWordCount: vi.fn().mockReturnValue({ valid: true, wordCount: 3600, deviation: 0 }),
@@ -29,6 +30,7 @@ import {
   TaskGraphService,
   AgentRunService,
   RepoLockService,
+  RateLimitService,
   createGitHubClient,
   enqueue,
   validateWordCount,
@@ -162,6 +164,11 @@ let mockAgentRunServiceMethods: {
 let mockRepoLockServiceMethods: {
   release: ReturnType<typeof vi.fn>;
 };
+let mockRateLimitServiceMethods: {
+  getBackoff: ReturnType<typeof vi.fn>;
+  resetBackoff: ReturnType<typeof vi.fn>;
+  tripBreaker: ReturnType<typeof vi.fn>;
+};
 let mockGitHubClientMethods: {
   getFileContent: ReturnType<typeof vi.fn>;
   listPullRequests: ReturnType<typeof vi.fn>;
@@ -211,6 +218,18 @@ beforeEach(() => {
     release: vi.fn().mockResolvedValue(undefined),
   };
   vi.mocked(RepoLockService).mockImplementation(() => mockRepoLockServiceMethods as never);
+
+  mockRateLimitServiceMethods = {
+    getBackoff: vi.fn().mockResolvedValue(undefined),
+    resetBackoff: vi.fn().mockResolvedValue(undefined),
+    tripBreaker: vi.fn().mockResolvedValue({
+      backoffUntil: new Date(Date.now() + 3600000).toISOString(),
+      consecutiveFailures: 1,
+      isFirstTrip: true,
+      exhausted: false,
+    }),
+  };
+  vi.mocked(RateLimitService).mockImplementation(() => mockRateLimitServiceMethods as never);
 
   mockGitHubClientMethods = {
     getFileContent: vi.fn().mockResolvedValue(makeFileContent('# Chapter content')),

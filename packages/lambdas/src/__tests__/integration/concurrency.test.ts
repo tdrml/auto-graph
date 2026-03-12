@@ -21,6 +21,7 @@ vi.mock('@auto-graph/core', async (importOriginal) => {
     AgentRunService: mockAws.MockAgentRunService,
     RepoLockService: mockAws.MockRepoLockService,
     TaskOutputService: mockAws.MockTaskOutputService,
+    RateLimitService: mockAws.MockRateLimitService,
     createGitHubClient: vi.fn().mockReturnValue(mockGitHub),
     enqueue: vi.fn().mockImplementation(async (_url: string, item: unknown) => {
       addToQueue(item);

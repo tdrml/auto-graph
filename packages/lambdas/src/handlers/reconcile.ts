@@ -6,10 +6,14 @@ import {
   TaskGraphService,
   AgentRunService,
   RepoLockService,
+  RateLimitService,
+  RATE_LIMIT_EXIT_CODE,
   createGitHubClient,
   enqueue,
   validateWordCount,
 } from '@auto-graph/core';
+import { SNSClient, PublishCommand } from '@aws-sdk/client-sns';
+import { SFNClient, StartExecutionCommand } from '@aws-sdk/client-sfn';
 import type { TaskNode, TaskGraphEdge } from '@auto-graph/core';
 import type { SQSEvent, SQSBatchResponse } from 'aws-lambda';
 import { withSQSHandler, getECSTaskStatus } from '../shared/index.js';
@@ -151,6 +155,97 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
   const exitCode = taskStatus.exitCode ?? -1;
 
   // ---------------------------------------------------------------------------
+  // Rate-limit path — circuit breaker
+  // ---------------------------------------------------------------------------
+  if (exitCode === RATE_LIMIT_EXIT_CODE) {
+    const rateLimitService = new RateLimitService(dynamoClient, config.DYNAMODB_TABLE_PREFIX);
+
+    // Mark the agent run so the recovery Lambda can find it later
+    await agentRunService.updateStatus(runId, 'RATE_LIMITED', {
+      completedAt: now,
+      exitCode,
+      errorMessage: 'Rate/usage limit detected',
+    });
+
+    // Release repo lock so other (non-rate-limited) operations aren't blocked
+    const project = await projectService.get(projectId);
+    if (project) {
+      await repoLockService.release(project.repoName);
+    }
+
+    // Node status intentionally left as-is (WRITING/REVIEWING/REVISING) so
+    // trigger-next-chapter won't try to restart it and the recovery Lambda
+    // knows which nodes to re-enqueue.
+
+    const trip = await rateLimitService.tripBreaker(now);
+
+    if (trip.exhausted) {
+      // Max retries exceeded — fall through to normal failure path below
+      logger.error('Rate limit circuit breaker exhausted after max retries', {
+        projectId, runId, consecutiveFailures: trip.consecutiveFailures,
+      });
+      // Re-mark as FAILED so normal failure handling proceeds
+      await agentRunService.updateStatus(runId, 'FAILED', {
+        completedAt: now,
+        exitCode,
+        errorMessage: `Rate limit exhausted after ${trip.consecutiveFailures} consecutive failures`,
+      });
+      // Fall through to the normal failure path below
+    } else {
+      logger.info('Rate limit circuit breaker tripped', {
+        projectId,
+        runId,
+        workerType: agentRun.workerType,
+        consecutiveFailures: trip.consecutiveFailures,
+        backoffUntil: trip.backoffUntil,
+        isFirstTrip: trip.isFirstTrip,
+      });
+
+      // Start the waiter SFN and publish SNS alert on the first trip
+      if (trip.isFirstTrip) {
+        const waiterArn = process.env['RATE_LIMIT_WAITER_ARN'];
+        if (waiterArn) {
+          const sfnClient = new SFNClient({ region: config.AWS_REGION });
+          await sfnClient.send(
+            new StartExecutionCommand({
+              stateMachineArn: waiterArn,
+              name: `rate-limit-${Date.now()}`,
+              input: JSON.stringify({ backoffUntil: trip.backoffUntil }),
+            }),
+          );
+          logger.info('Started rate-limit-waiter SFN execution', {
+            backoffUntil: trip.backoffUntil,
+          });
+        }
+
+        const alertsTopicArn = process.env['ALERTS_TOPIC_ARN'];
+        if (alertsTopicArn) {
+          const snsClient = new SNSClient({ region: config.AWS_REGION });
+          await snsClient.send(
+            new PublishCommand({
+              TopicArn: alertsTopicArn,
+              Subject: 'auto-graph: Rate limit circuit breaker tripped',
+              Message: [
+                'The Claude Code rate/usage limit has been hit.',
+                '',
+                `Worker type: ${agentRun.workerType}`,
+                `Project: ${projectId}`,
+                `Run: ${runId}`,
+                `Backoff until: ${trip.backoffUntil}`,
+                `Consecutive failures: ${trip.consecutiveFailures}`,
+                '',
+                'The pipeline is paused. It will automatically retry when the backoff expires.',
+              ].join('\n'),
+            }),
+          );
+        }
+      }
+
+      return; // Do NOT fall through to normal failure path
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Failure path
   // ---------------------------------------------------------------------------
   if (exitCode !== 0) {
@@ -255,6 +350,14 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
     completedAt: now,
     exitCode: 0,
   });
+
+  // Reset the rate-limit circuit breaker on any successful completion
+  const rateLimitService = new RateLimitService(dynamoClient, config.DYNAMODB_TABLE_PREFIX);
+  const backoff = await rateLimitService.getBackoff();
+  if (backoff && backoff.consecutiveFailures > 0) {
+    await rateLimitService.resetBackoff();
+    logger.info('Rate limit circuit breaker reset after successful run', { projectId, runId });
+  }
 
   const project = await projectService.get(projectId);
   if (!project) {

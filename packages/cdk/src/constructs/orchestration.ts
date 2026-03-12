@@ -7,15 +7,21 @@ import type * as lambda from 'aws-cdk-lib/aws-lambda';
 export interface OrchestrationProps {
   prefix: string;
   reconcileFn: lambda.IFunction;
+  recoveryFn: lambda.IFunction;
 }
 
 export class Orchestration extends Construct {
   public readonly stateMachine: sfn.StateMachine;
+  public readonly rateLimitWaiter: sfn.StateMachine;
 
   constructor(scope: Construct, id: string, props: OrchestrationProps) {
     super(scope, id);
 
-    const { prefix, reconcileFn } = props;
+    const { prefix, reconcileFn, recoveryFn } = props;
+
+    // -----------------------------------------------------------------------
+    // ECS poller state machine (existing)
+    // -----------------------------------------------------------------------
 
     const wait = new sfn.Wait(this, 'WaitBeforeCheck', {
       time: sfn.WaitTime.duration(Duration.seconds(30)),
@@ -45,6 +51,30 @@ export class Orchestration extends Construct {
       stateMachineName: `${prefix}-ecs-poller`,
       definitionBody: sfn.DefinitionBody.fromChainable(wait),
       timeout: Duration.minutes(45),
+    });
+
+    // -----------------------------------------------------------------------
+    // Rate-limit circuit breaker — waiter state machine
+    // -----------------------------------------------------------------------
+
+    const waitForBackoff = new sfn.Wait(this, 'WaitForBackoff', {
+      time: sfn.WaitTime.timestampPath('$.backoffUntil'),
+    });
+
+    const invokeRecovery = new tasks.LambdaInvoke(this, 'InvokeRecovery', {
+      lambdaFunction: recoveryFn,
+      resultSelector: { 'status.$': '$.Payload.status' },
+      resultPath: '$.recoveryResult',
+    });
+
+    const recoveryDone = new sfn.Succeed(this, 'RecoveryDone');
+
+    waitForBackoff.next(invokeRecovery).next(recoveryDone);
+
+    this.rateLimitWaiter = new sfn.StateMachine(this, 'RateLimitWaiter', {
+      stateMachineName: `${prefix}-rate-limit-waiter`,
+      definitionBody: sfn.DefinitionBody.fromChainable(waitForBackoff),
+      timeout: Duration.hours(72),
     });
   }
 }

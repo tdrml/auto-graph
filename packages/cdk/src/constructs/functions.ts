@@ -1,4 +1,4 @@
-import { Duration, Fn, SecretValue } from 'aws-cdk-lib';
+import { Duration, Fn, SecretValue, Stack, ArnFormat } from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
@@ -76,6 +76,7 @@ export class AutoGraphFunctions extends Construct {
   public readonly webhookHandler: NodejsFunction;
   public readonly reconcileEnqueuer: NodejsFunction;
   public readonly reconcileFn: NodejsFunction;
+  public readonly recoveryFn: NodejsFunction;
   private readonly ecsLaunchingFunctions: NodejsFunction[] = [];
 
   constructor(scope: Construct, id: string, props: FunctionsProps) {
@@ -153,6 +154,18 @@ export class AutoGraphFunctions extends Construct {
     });
     scheduleRule.addTarget(new targets.LambdaFunction(this.reconcileEnqueuer));
 
+    // Create rate-limit recovery handler — invoked by the rate-limit-waiter
+    // Step Functions state machine (not SQS-triggered)
+    this.recoveryFn = new NodejsFunction(this, 'RateLimitRecoveryFn', {
+      entry: path.join(handlersDir, 'rate-limit-recovery.ts'),
+      handler: 'handler',
+      runtime: lambda.Runtime.NODEJS_20_X,
+      timeout: Duration.seconds(120),
+      memorySize: 256,
+      bundling,
+      environment: commonEnv,
+    });
+
     // Create SQS-triggered handlers — each wired to its own dedicated queue
     const sqsFunctions: NodejsFunction[] = [];
     let reconcileFn: NodejsFunction | undefined;
@@ -200,6 +213,7 @@ export class AutoGraphFunctions extends Construct {
     const allFunctions: lambda.IFunction[] = [
       this.webhookHandler,
       this.reconcileEnqueuer,
+      this.recoveryFn,
       ...sqsFunctions,
     ];
 
@@ -224,6 +238,60 @@ export class AutoGraphFunctions extends Construct {
         }),
       );
     }
+  }
+
+  /**
+   * Wires the rate-limit circuit breaker infrastructure to the reconcile and
+   * recovery Lambdas.
+   *
+   * The recovery Lambda is invoked BY the waiter SFN, so referencing the
+   * waiter's ARN token in its environment would create a circular CFn
+   * dependency. We break the cycle by constructing the ARN from the known
+   * state machine name instead.
+   */
+  public setRateLimitArns(
+    waiterArn: string,
+    waiterName: string,
+    alertsTopicArn: string,
+  ): void {
+    // Reconcile Lambda — safe to use the token; reconcile isn't referenced by the waiter SFN.
+    this.reconcileFn.addEnvironment('RATE_LIMIT_WAITER_ARN', waiterArn);
+    this.reconcileFn.addEnvironment('ALERTS_TOPIC_ARN', alertsTopicArn);
+    this.reconcileFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['states:StartExecution'],
+        resources: [waiterArn],
+      }),
+    );
+    this.reconcileFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['sns:Publish'],
+        resources: [alertsTopicArn],
+      }),
+    );
+
+    // Recovery Lambda — construct the ARN from the known name to avoid CFn cycle.
+    const stack = Stack.of(this);
+    const recoveryWaiterArn = stack.formatArn({
+      service: 'states',
+      resource: 'stateMachine',
+      resourceName: waiterName,
+      arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+    });
+    this.recoveryFn.addEnvironment('RATE_LIMIT_WAITER_ARN', recoveryWaiterArn);
+    this.recoveryFn.addEnvironment('ALERTS_TOPIC_ARN', alertsTopicArn);
+    this.recoveryFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['states:StartExecution'],
+        resources: [recoveryWaiterArn],
+      }),
+    );
+    this.recoveryFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['sns:Publish'],
+        resources: [alertsTopicArn],
+      }),
+    );
   }
 
   private grantPermissions(

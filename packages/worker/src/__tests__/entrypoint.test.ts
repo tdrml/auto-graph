@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../exec.js', () => ({
   exec: vi.fn(),
   spawn: vi.fn().mockReturnValue(0),
+  spawnWithStderr: vi.fn().mockReturnValue({ exitCode: 0, stderr: '' }),
 }));
 
 vi.mock('node:child_process', () => ({
@@ -67,7 +68,7 @@ vi.mock('../workers/auditor.js', () => ({
 
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
-import { exec, spawn } from '../exec.js';
+import { exec, spawn, spawnWithStderr } from '../exec.js';
 import {
   parseEnv,
   loadWorker,
@@ -306,14 +307,14 @@ describe('decodeSystemPrompt', () => {
 
 describe('runClaude', () => {
   it('writes prompt to file and pipes to claude via stdin', () => {
-    vi.mocked(spawn).mockReturnValue(0);
+    vi.mocked(spawnWithStderr).mockReturnValue({ exitCode: 0, stderr: '' });
     const exitCode = runClaude('my prompt', '/tmp/repo');
     expect(vi.mocked(writeFileSync)).toHaveBeenCalledWith(
       '/tmp/repo/.claude-prompt.txt',
       'my prompt',
       'utf-8',
     );
-    expect(vi.mocked(spawn)).toHaveBeenCalledWith(
+    expect(vi.mocked(spawnWithStderr)).toHaveBeenCalledWith(
       'sh',
       ['-c', 'cat "/tmp/repo/.claude-prompt.txt" | claude -p --dangerously-skip-permissions --model claude-opus-4-6'],
       expect.objectContaining({ cwd: '/tmp/repo' }),
@@ -322,7 +323,25 @@ describe('runClaude', () => {
   });
 
   it('returns the exit code from claude', () => {
-    vi.mocked(spawn).mockReturnValue(1);
+    vi.mocked(spawnWithStderr).mockReturnValue({ exitCode: 1, stderr: '' });
+    const exitCode = runClaude('my prompt', '/tmp/repo');
+    expect(exitCode).toBe(1);
+  });
+
+  it('returns RATE_LIMIT_EXIT_CODE when stderr contains rate limit patterns', () => {
+    vi.mocked(spawnWithStderr).mockReturnValue({
+      exitCode: 1,
+      stderr: 'Error: rate limit exceeded for this account',
+    });
+    const exitCode = runClaude('my prompt', '/tmp/repo');
+    expect(exitCode).toBe(10);
+  });
+
+  it('returns original exit code when stderr has no rate limit pattern', () => {
+    vi.mocked(spawnWithStderr).mockReturnValue({
+      exitCode: 1,
+      stderr: 'Error: some unrelated failure',
+    });
     const exitCode = runClaude('my prompt', '/tmp/repo');
     expect(exitCode).toBe(1);
   });

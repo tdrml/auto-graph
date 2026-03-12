@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import type { WorkerEnv, WorkerModule } from './types.js';
-import { exec, spawn } from './exec.js';
+import { exec, spawn, spawnWithStderr } from './exec.js';
 
 const REQUIRED_ENV_VARS = [
   'REPO_NAME',
@@ -115,6 +115,23 @@ export function decodeSystemPrompt(base64Prompt: string): string {
   return Buffer.from(base64Prompt, 'base64').toString('utf-8');
 }
 
+/**
+ * Regex patterns that indicate the Claude CLI failed due to a rate or usage
+ * limit rather than an application-level error. When matched, the entrypoint
+ * exits with {@link RATE_LIMIT_EXIT_CODE} so the reconcile handler can
+ * activate the circuit breaker.
+ */
+const RATE_LIMIT_PATTERNS = [
+  /rate.?limit/i,
+  /usage.?limit/i,
+  /quota.?exceeded/i,
+  /too many requests/i,
+  /\b429\b/,
+];
+
+/** Exit code signalling a rate/usage limit (distinct from generic failure). */
+export const RATE_LIMIT_EXIT_CODE = 10;
+
 export function runClaude(systemPrompt: string, cwd: string): number {
   // Write the prompt to a temp file and pipe it via stdin to avoid E2BIG
   // when the prompt + environment variables exceed the OS argument-list
@@ -123,11 +140,18 @@ export function runClaude(systemPrompt: string, cwd: string): number {
   writeFileSync(promptFile, systemPrompt, 'utf-8');
 
   const model = process.env['CLAUDE_MODEL'] ?? 'claude-opus-4-6';
-  return spawn(
+  const { exitCode, stderr } = spawnWithStderr(
     'sh',
     ['-c', `cat "${promptFile}" | claude -p --dangerously-skip-permissions --model ${model}`],
     { cwd, env: { ...process.env } },
   );
+
+  if (exitCode !== 0 && RATE_LIMIT_PATTERNS.some((p) => p.test(stderr))) {
+    console.error('[entrypoint] Detected rate/usage limit in Claude CLI output');
+    return RATE_LIMIT_EXIT_CODE;
+  }
+
+  return exitCode;
 }
 
 export async function main(): Promise<void> {

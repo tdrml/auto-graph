@@ -19,3 +19,5 @@ export { TaskGraphService } from './task-graph-service.js';
 export { AgentRunService } from './agent-run-service.js';
 export { TaskOutputService } from './task-output-service.js';
 export { RepoLockService } from './repo-lock-service.js';
+export { RateLimitService, RATE_LIMIT_EXIT_CODE } from './rate-limit-service.js';
+export type { RateLimitBackoff, TripResult } from './rate-limit-service.js';
