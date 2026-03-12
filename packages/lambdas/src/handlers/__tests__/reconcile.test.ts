@@ -1,6 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { SQSEvent, SQSRecord } from 'aws-lambda';
 
+vi.mock('@aws-sdk/client-sfn', () => ({
+  SFNClient: vi.fn().mockImplementation(() => ({ send: vi.fn().mockResolvedValue({}) })),
+  StartExecutionCommand: vi.fn(),
+}));
+
+vi.mock('@aws-sdk/client-sns', () => ({
+  SNSClient: vi.fn().mockImplementation(() => ({ send: vi.fn().mockResolvedValue({}) })),
+  PublishCommand: vi.fn(),
+}));
+
 vi.mock('@auto-graph/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@auto-graph/core')>();
   return {
@@ -37,6 +47,8 @@ import {
   ProjectType,
 } from '@auto-graph/core';
 import { getECSTaskStatus } from '../../shared/index.js';
+import { SFNClient } from '@aws-sdk/client-sfn';
+import { SNSClient } from '@aws-sdk/client-sns';
 import { handler } from '../reconcile.js';
 
 const baseEnv = {
@@ -50,6 +62,8 @@ const baseEnv = {
   GITHUB_ORG: 'test-org',
   ORCHESTRATION_REPO: 'orchestration-repo',
   LOG_LEVEL: 'info',
+  RATE_LIMIT_WAITER_ARN: 'arn:aws:states:us-east-1:123:stateMachine:test-rate-limit-waiter',
+  ALERTS_TOPIC_ARN: 'arn:aws:sns:us-east-1:123:test-rate-limit-alerts',
 };
 
 const validProject = {
@@ -889,6 +903,154 @@ describe('RECONCILE — error handling', () => {
     const result = await handler(makeEvent([makeRecord(workItem)]));
 
     expect(result).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Rate-limit path — exit code 10
+// ---------------------------------------------------------------------------
+
+describe('RECONCILE — rate-limit exit code 10', () => {
+  let mockSfnSend: ReturnType<typeof vi.fn>;
+  let mockSnsSend: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.mocked(getECSTaskStatus).mockResolvedValue({ status: 'STOPPED', exitCode: 10 });
+
+    mockSfnSend = vi.fn().mockResolvedValue({});
+    vi.mocked(SFNClient).mockImplementation(() => ({ send: mockSfnSend }) as never);
+
+    mockSnsSend = vi.fn().mockResolvedValue({});
+    vi.mocked(SNSClient).mockImplementation(() => ({ send: mockSnsSend }) as never);
+  });
+
+  it('marks agent run as RATE_LIMITED', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(mockAgentRunServiceMethods.updateStatus).toHaveBeenCalledOnce();
+    const [runId, status, extras] = mockAgentRunServiceMethods.updateStatus.mock.calls[0]!;
+    expect(runId).toBe('run-abc');
+    expect(status).toBe('RATE_LIMITED');
+    expect(extras?.exitCode).toBe(10);
+  });
+
+  it('releases repo lock', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(mockRepoLockServiceMethods.release).toHaveBeenCalledWith('the-dark-tower');
+  });
+
+  it('trips the circuit breaker', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(mockRateLimitServiceMethods.tripBreaker).toHaveBeenCalledOnce();
+  });
+
+  it('starts waiter SFN on first trip', async () => {
+    mockRateLimitServiceMethods.tripBreaker.mockResolvedValueOnce({
+      backoffUntil: new Date(Date.now() + 3600000).toISOString(),
+      consecutiveFailures: 1,
+      isFirstTrip: true,
+      exhausted: false,
+    });
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(mockSfnSend).toHaveBeenCalledOnce();
+  });
+
+  it('publishes SNS alert on first trip', async () => {
+    mockRateLimitServiceMethods.tripBreaker.mockResolvedValueOnce({
+      backoffUntil: new Date(Date.now() + 3600000).toISOString(),
+      consecutiveFailures: 1,
+      isFirstTrip: true,
+      exhausted: false,
+    });
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(mockSnsSend).toHaveBeenCalledOnce();
+  });
+
+  it('does NOT start SFN or SNS on subsequent trip (not first)', async () => {
+    mockRateLimitServiceMethods.tripBreaker.mockResolvedValueOnce({
+      backoffUntil: new Date(Date.now() + 7200000).toISOString(),
+      consecutiveFailures: 2,
+      isFirstTrip: false,
+      exhausted: false,
+    });
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(mockSfnSend).not.toHaveBeenCalled();
+    expect(mockSnsSend).not.toHaveBeenCalled();
+  });
+
+  it('does not enqueue next step (pipeline is paused)', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
+  });
+
+  it('does not update task graph node status', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(mockTaskGraphServiceMethods.updateNodeStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('RECONCILE — rate-limit exhaustion', () => {
+  let mockSnsSend: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.mocked(getECSTaskStatus).mockResolvedValue({ status: 'STOPPED', exitCode: 10 });
+
+    mockRateLimitServiceMethods.tripBreaker.mockResolvedValue({
+      backoffUntil: '2024-01-02T00:00:00.000Z',
+      consecutiveFailures: 8,
+      isFirstTrip: false,
+      exhausted: true,
+    });
+
+    vi.mocked(SFNClient).mockImplementation(() => ({ send: vi.fn().mockResolvedValue({}) }) as never);
+    mockSnsSend = vi.fn().mockResolvedValue({});
+    vi.mocked(SNSClient).mockImplementation(() => ({ send: mockSnsSend }) as never);
+  });
+
+  it('re-marks agent run as FAILED when exhausted', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    // Call 1: RATE_LIMITED, Call 2: FAILED (exhaustion), Call 3: FAILED (normal failure path)
+    expect(mockAgentRunServiceMethods.updateStatus).toHaveBeenCalledTimes(3);
+    const [, firstStatus] = mockAgentRunServiceMethods.updateStatus.mock.calls[0]!;
+    expect(firstStatus).toBe('RATE_LIMITED');
+    const [, secondStatus] = mockAgentRunServiceMethods.updateStatus.mock.calls[1]!;
+    expect(secondStatus).toBe('FAILED');
+  });
+
+  it('publishes CRITICAL SNS alert on exhaustion', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(mockSnsSend).toHaveBeenCalledOnce();
+  });
+
+  it('falls through to normal failure path (updates node status)', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(mockTaskGraphServiceMethods.updateNodeStatus).toHaveBeenCalledOnce();
+    const [, , , status] = mockTaskGraphServiceMethods.updateNodeStatus.mock.calls[0]!;
+    expect(status).toBe('FAILED');
   });
 });
 
