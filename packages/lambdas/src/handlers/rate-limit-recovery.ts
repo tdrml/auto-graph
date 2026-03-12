@@ -69,6 +69,9 @@ export const handler = async (_event: RecoveryInput): Promise<{ status: string }
 
   const github = createGitHubClient(config.GITHUB_TOKEN, logger);
 
+  let recoveredCount = 0;
+  let failedCount = 0;
+
   for (const run of rateLimitedRuns) {
     try {
       await reEnqueueWork(run, config, taskGraphService, projectService, github, logger);
@@ -77,7 +80,9 @@ export const handler = async (_event: RecoveryInput): Promise<{ status: string }
       await agentRunService.updateStatus(run.runId, 'FAILED', {
         errorMessage: 'Rate limit recovered — work re-enqueued',
       });
+      recoveredCount++;
     } catch (err) {
+      failedCount++;
       logger.error('Failed to re-enqueue work for rate-limited run', {
         runId: run.runId,
         projectId: run.projectId,
@@ -87,8 +92,28 @@ export const handler = async (_event: RecoveryInput): Promise<{ status: string }
     }
   }
 
-  // Reset the circuit breaker
-  await rateLimitService.resetBackoff();
+  // Only reset the breaker if every run was successfully re-enqueued.
+  // Otherwise leave it active so the next waiter cycle picks up the
+  // orphaned RATE_LIMITED runs.
+  if (failedCount === 0) {
+    await rateLimitService.resetBackoff();
+  } else {
+    logger.warn('Partial recovery — breaker NOT reset', { recoveredCount, failedCount });
+
+    // Re-schedule the waiter so the remaining runs get another attempt
+    const waiterArn = process.env['RATE_LIMIT_WAITER_ARN'];
+    const backoff = await rateLimitService.getBackoff();
+    if (waiterArn && backoff) {
+      const sfnClient = new SFNClient({ region: config.AWS_REGION });
+      await sfnClient.send(
+        new StartExecutionCommand({
+          stateMachineArn: waiterArn,
+          name: `rate-limit-retry-${Date.now()}`,
+          input: JSON.stringify({ backoffUntil: backoff.backoffUntil }),
+        }),
+      );
+    }
+  }
 
   // Notify recovery
   const alertsTopicArn = process.env['ALERTS_TOPIC_ARN'];
@@ -97,11 +122,15 @@ export const handler = async (_event: RecoveryInput): Promise<{ status: string }
     await snsClient.send(
       new PublishCommand({
         TopicArn: alertsTopicArn,
-        Subject: 'auto-graph: Rate limit circuit breaker recovered',
+        Subject: failedCount > 0
+          ? 'auto-graph: Rate limit recovery PARTIAL — some runs failed'
+          : 'auto-graph: Rate limit circuit breaker recovered',
         Message: [
-          'The rate limit backoff has expired. The pipeline is resuming.',
+          failedCount > 0
+            ? `Recovery partially failed: ${recoveredCount} re-enqueued, ${failedCount} failed. Breaker remains active.`
+            : 'The rate limit backoff has expired. The pipeline is resuming.',
           '',
-          `Re-enqueued ${rateLimitedRuns.length} blocked task(s).`,
+          `Re-enqueued ${recoveredCount} of ${rateLimitedRuns.length} blocked task(s).`,
           '',
           'Worker types affected:',
           ...rateLimitedRuns.map((r) => `  - ${r.workerType} (project: ${r.projectId})`),
@@ -110,8 +139,8 @@ export const handler = async (_event: RecoveryInput): Promise<{ status: string }
     );
   }
 
-  logger.info('Recovery complete', { reEnqueuedCount: rateLimitedRuns.length });
-  return { status: 'RECOVERED' };
+  logger.info('Recovery complete', { recoveredCount, failedCount });
+  return { status: failedCount > 0 ? 'PARTIAL' : 'RECOVERED' };
 };
 
 // ---------------------------------------------------------------------------

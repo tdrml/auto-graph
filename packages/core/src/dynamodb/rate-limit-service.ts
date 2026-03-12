@@ -171,14 +171,23 @@ export class RateLimitService {
   async listRateLimitedRuns(
     agentRunsTableName: string,
   ): Promise<AgentRunItem[]> {
-    const result = await this.client.send(
-      new ScanCommand({
-        TableName: agentRunsTableName,
-        FilterExpression: '#status = :status',
-        ExpressionAttributeNames: { '#status': 'status' },
-        ExpressionAttributeValues: { ':status': 'RATE_LIMITED' },
-      }),
-    );
-    return (result.Items ?? []) as AgentRunItem[];
+    const items: AgentRunItem[] = [];
+    let exclusiveStartKey: Record<string, unknown> | undefined;
+
+    do {
+      const result = await this.client.send(
+        new ScanCommand({
+          TableName: agentRunsTableName,
+          FilterExpression: '#status = :status',
+          ExpressionAttributeNames: { '#status': 'status' },
+          ExpressionAttributeValues: { ':status': 'RATE_LIMITED' },
+          ExclusiveStartKey: exclusiveStartKey,
+        }),
+      );
+      items.push(...((result.Items ?? []) as AgentRunItem[]));
+      exclusiveStartKey = result.LastEvaluatedKey as Record<string, unknown> | undefined;
+    } while (exclusiveStartKey);
+
+    return items;
   }
 }
