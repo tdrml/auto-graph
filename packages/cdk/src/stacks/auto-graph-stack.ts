@@ -1,7 +1,8 @@
 import { Stack, StackProps } from 'aws-cdk-lib';
+import * as ec2 from 'aws-cdk-lib/aws-ec2';
+import * as ssm from 'aws-cdk-lib/aws-ssm';
 import { Construct } from 'constructs';
 import { Database } from '../constructs/database.js';
-import { Network } from '../constructs/network.js';
 import { QueueConstruct } from '../constructs/queue.js';
 import { Registry } from '../constructs/registry.js';
 import { Secrets } from '../constructs/secrets.js';
@@ -19,7 +20,6 @@ export interface AutoGraphStackProps extends StackProps {
 }
 
 export class AutoGraphStack extends Stack {
-  public readonly network: Network;
   public readonly database: Database;
   public readonly queues: QueueConstruct;
   public readonly registry: Registry;
@@ -38,7 +38,22 @@ export class AutoGraphStack extends Stack {
     const orchestrationRepo = props.orchestrationRepo ?? '';
     const logLevel = props.logLevel ?? 'info';
 
-    this.network = new Network(this, 'Network', { prefix });
+    // Import shared VPC from agentic-sdlc via SSM parameters
+    const vpcId = ssm.StringParameter.valueFromLookup(this, '/asdlc/vpc-id');
+    const privateSubnetIdsRaw = ssm.StringParameter.valueFromLookup(this, '/asdlc/private-subnet-ids');
+    const availabilityZones = ['us-east-1a', 'us-east-1b'];
+    const privateSubnetIds = privateSubnetIdsRaw.split(',');
+    // Pad to match AZ count during CDK's dummy-value synthesis pass
+    while (privateSubnetIds.length < availabilityZones.length) {
+      privateSubnetIds.push(privateSubnetIds[0]);
+    }
+
+    const vpc = ec2.Vpc.fromVpcAttributes(this, 'SharedVpc', {
+      vpcId,
+      availabilityZones,
+      privateSubnetIds,
+    });
+
     this.database = new Database(this, 'Database', { prefix });
     this.queues = new QueueConstruct(this, 'Queues', { prefix });
     this.registry = new Registry(this, 'Registry', { prefix });
@@ -47,7 +62,7 @@ export class AutoGraphStack extends Stack {
 
     this.compute = new ComputeCluster(this, 'Compute', {
       prefix,
-      vpc: this.network.vpc,
+      vpc,
       workersRepository: this.registry.workersRepository,
       githubTokenSecret: this.secrets.githubToken,
       claudeOAuthTokenSecret: this.secrets.claudeOAuthToken,
@@ -57,7 +72,7 @@ export class AutoGraphStack extends Stack {
 
     this.functions = new AutoGraphFunctions(this, 'Functions', {
       prefix,
-      vpc: this.network.vpc,
+      vpc,
       database: this.database,
       queues: this.queues,
       compute: this.compute,

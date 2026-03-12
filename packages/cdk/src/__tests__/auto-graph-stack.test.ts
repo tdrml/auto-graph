@@ -11,9 +11,16 @@ describe('AutoGraphStack', () => {
       context: {
         // Disable Lambda bundling in tests — we verify template structure, not bundled code
         'aws:cdk:bundling-stacks': [],
+        // Provide SSM parameter values so valueFromLookup resolves without AWS calls
+        'ssm:account=123456789012:parameterName=/asdlc/vpc-id:region=us-east-1': 'vpc-test123',
+        'ssm:account=123456789012:parameterName=/asdlc/private-subnet-ids:region=us-east-1':
+          'subnet-priv1,subnet-priv2',
       },
     });
-    const stack = new AutoGraphStack(app, 'TestStack', { prefix: 'test' });
+    const stack = new AutoGraphStack(app, 'TestStack', {
+      prefix: 'test',
+      env: { account: '123456789012', region: 'us-east-1' },
+    });
     template = Template.fromStack(stack);
   });
 
@@ -21,22 +28,20 @@ describe('AutoGraphStack', () => {
     expect(template.toJSON()).toBeDefined();
   });
 
-  describe('VPC', () => {
-    it('creates exactly one VPC', () => {
-      template.resourceCountIs('AWS::EC2::VPC', 1);
-    });
-
-    it('creates 4 subnets (2 public + 2 private across 2 AZs)', () => {
-      template.resourceCountIs('AWS::EC2::Subnet', 4);
-    });
-
-    it('creates exactly 1 NAT instance (instead of NAT gateway)', () => {
+  describe('VPC (imported from shared agentic-sdlc VPC)', () => {
+    it('does not create its own VPC, subnets, NAT, or internet gateway', () => {
+      template.resourceCountIs('AWS::EC2::VPC', 0);
+      template.resourceCountIs('AWS::EC2::Subnet', 0);
       template.resourceCountIs('AWS::EC2::NatGateway', 0);
-      template.resourceCountIs('AWS::EC2::Instance', 1);
+      template.resourceCountIs('AWS::EC2::Instance', 0);
+      template.resourceCountIs('AWS::EC2::InternetGateway', 0);
     });
 
-    it('creates an internet gateway', () => {
-      template.resourceCountIs('AWS::EC2::InternetGateway', 1);
+    it('creates a security group for ECS tasks (in the imported VPC)', () => {
+      template.hasResourceProperties('AWS::EC2::SecurityGroup', {
+        VpcId: 'vpc-test123',
+        GroupDescription: 'Security group for ECS worker tasks',
+      });
     });
   });
 

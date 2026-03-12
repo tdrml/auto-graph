@@ -7,7 +7,7 @@ import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 
 export interface ComputeProps {
   prefix: string;
-  vpc: ec2.Vpc;
+  vpc: ec2.IVpc;
   workersRepository: ecr.Repository;
   githubTokenSecret: secretsmanager.ISecret;
   claudeOAuthTokenSecret: secretsmanager.ISecret;

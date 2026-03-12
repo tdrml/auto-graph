@@ -21,7 +21,7 @@ const handlersDir = path.join(repoRoot, 'packages', 'lambdas', 'src', 'handlers'
 
 export interface FunctionsProps {
   prefix: string;
-  vpc: ec2.Vpc;
+  vpc: ec2.IVpc;
   database: Database;
   queues: QueueConstruct;
   compute: ComputeCluster;
