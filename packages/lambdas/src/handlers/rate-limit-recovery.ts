@@ -231,6 +231,9 @@ async function reEnqueueWork(
       });
       break;
     }
+
+    default:
+      throw new Error(`Unknown worker type for re-enqueue: ${workerType} (run ${run.runId})`);
   }
 
   logger.info('Re-enqueued work for rate-limited run', {

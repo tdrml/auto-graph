@@ -184,6 +184,29 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
       logger.error('Rate limit circuit breaker exhausted after max retries', {
         projectId, runId, consecutiveFailures: trip.consecutiveFailures,
       });
+
+      const alertsTopicArn = process.env['ALERTS_TOPIC_ARN'];
+      if (alertsTopicArn) {
+        const snsClient = new SNSClient({ region: config.AWS_REGION });
+        await snsClient.send(
+          new PublishCommand({
+            TopicArn: alertsTopicArn,
+            Subject: 'CRITICAL: auto-graph rate limit circuit breaker EXHAUSTED',
+            Message: [
+              'The rate limit circuit breaker has been exhausted after maximum retries.',
+              'The pipeline is now failing tasks permanently.',
+              '',
+              `Worker type: ${agentRun.workerType}`,
+              `Project: ${projectId}`,
+              `Run: ${runId}`,
+              `Consecutive failures: ${trip.consecutiveFailures}`,
+              '',
+              'Manual intervention required.',
+            ].join('\n'),
+          }),
+        );
+      }
+
       // Re-mark as FAILED so normal failure handling proceeds
       await agentRunService.updateStatus(runId, 'FAILED', {
         completedAt: now,
