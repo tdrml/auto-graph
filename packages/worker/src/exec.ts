@@ -18,25 +18,23 @@ export function spawn(cmd: string, args: string[], options?: ExecOptions): numbe
 }
 
 /**
- * Like {@link spawn} but captures both stdout and stderr so the entrypoint can
- * detect rate-limit errors from the Claude CLI. Both streams are echoed to the
- * container's own stdout/stderr so they still appear in CloudWatch.
+ * Like {@link spawn} but captures stderr while streaming stdout to the
+ * container's stdout (for CloudWatch). Used by the entrypoint to detect
+ * rate-limit errors from the Claude CLI.
  */
 export function spawnWithStderr(
   cmd: string,
   args: string[],
   options?: ExecOptions,
-): { exitCode: number; stderr: string; stdout: string } {
+): { exitCode: number; stderr: string } {
   const result = spawnSync(cmd, args, {
-    stdio: ['pipe', 'pipe', 'pipe'],
-    maxBuffer: 10 * 1024 * 1024, // 10 MB per stream
+    stdio: ['pipe', 'inherit', 'pipe'],
+    maxBuffer: 10 * 1024 * 1024, // 10 MB for stderr
     ...options,
   });
 
-  const stdout = result.stdout?.toString() ?? '';
   const stderr = result.stderr?.toString() ?? '';
-  // Echo both streams so they still appear in CloudWatch
-  if (stdout) process.stdout.write(stdout);
+  // Echo stderr to the container's stderr so it still appears in CloudWatch
   if (stderr) process.stderr.write(stderr);
 
   if (result.error) {
@@ -46,5 +44,5 @@ export function spawnWithStderr(
     console.error(`[spawn] ${cmd} killed by signal: ${result.signal}`);
   }
 
-  return { exitCode: result.status ?? 1, stderr, stdout };
+  return { exitCode: result.status ?? 1, stderr };
 }

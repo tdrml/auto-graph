@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../exec.js', () => ({
   exec: vi.fn(),
   spawn: vi.fn().mockReturnValue(0),
-  spawnWithStderr: vi.fn().mockReturnValue({ exitCode: 0, stderr: '', stdout: '' }),
+  spawnWithStderr: vi.fn().mockReturnValue({ exitCode: 0, stderr: '' }),
 }));
 
 vi.mock('node:child_process', () => ({
@@ -15,6 +15,8 @@ vi.mock('node:fs', async (importOriginal) => {
   return {
     ...actual,
     writeFileSync: vi.fn(),
+    readFileSync: vi.fn().mockReturnValue(''),
+    unlinkSync: vi.fn(),
   };
 });
 
@@ -67,7 +69,7 @@ vi.mock('../workers/auditor.js', () => ({
 }));
 
 import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, readFileSync } from 'node:fs';
 import { exec, spawn, spawnWithStderr } from '../exec.js';
 import {
   parseEnv,
@@ -306,8 +308,8 @@ describe('decodeSystemPrompt', () => {
 // ---------------------------------------------------------------------------
 
 describe('runClaude', () => {
-  it('writes prompt to file and pipes to claude via stdin', () => {
-    vi.mocked(spawnWithStderr).mockReturnValue({ exitCode: 0, stderr: '', stdout: '' });
+  it('writes prompt to file and pipes to claude via stdin with tee', () => {
+    vi.mocked(spawnWithStderr).mockReturnValue({ exitCode: 0, stderr: '' });
     const exitCode = runClaude('my prompt', '/tmp/repo');
     expect(vi.mocked(writeFileSync)).toHaveBeenCalledWith(
       '/tmp/repo/.claude-prompt.txt',
@@ -315,15 +317,19 @@ describe('runClaude', () => {
       'utf-8',
     );
     expect(vi.mocked(spawnWithStderr)).toHaveBeenCalledWith(
-      'sh',
-      ['-c', 'cat "/tmp/repo/.claude-prompt.txt" | claude -p --dangerously-skip-permissions --model claude-opus-4-6'],
+      'bash',
+      ['-c', expect.stringContaining('claude -p --dangerously-skip-permissions --model claude-opus-4-6')],
       expect.objectContaining({ cwd: '/tmp/repo' }),
     );
+    // Verify tee is in the command for real-time streaming + capture
+    const cmd = vi.mocked(spawnWithStderr).mock.calls[0]![1][1];
+    expect(cmd).toContain('| tee');
+    expect(cmd).toContain('PIPESTATUS');
     expect(exitCode).toBe(0);
   });
 
   it('returns the exit code from claude', () => {
-    vi.mocked(spawnWithStderr).mockReturnValue({ exitCode: 1, stderr: '', stdout: '' });
+    vi.mocked(spawnWithStderr).mockReturnValue({ exitCode: 1, stderr: '' });
     const exitCode = runClaude('my prompt', '/tmp/repo');
     expect(exitCode).toBe(1);
   });
@@ -332,27 +338,22 @@ describe('runClaude', () => {
     vi.mocked(spawnWithStderr).mockReturnValue({
       exitCode: 1,
       stderr: 'Error: rate limit exceeded for this account',
-      stdout: '',
     });
     const exitCode = runClaude('my prompt', '/tmp/repo');
     expect(exitCode).toBe(10);
   });
 
   it('returns RATE_LIMIT_EXIT_CODE when stdout contains usage limit message', () => {
-    vi.mocked(spawnWithStderr).mockReturnValue({
-      exitCode: 1,
-      stderr: '',
-      stdout: "You're out of extra usage · resets 3am (UTC)",
-    });
+    vi.mocked(spawnWithStderr).mockReturnValue({ exitCode: 1, stderr: '' });
+    vi.mocked(readFileSync).mockReturnValueOnce("You're out of extra usage · resets 3am (UTC)");
     const exitCode = runClaude('my prompt', '/tmp/repo');
     expect(exitCode).toBe(10);
   });
 
-  it('returns original exit code when stderr has no rate limit pattern', () => {
+  it('returns original exit code when neither stream has rate limit pattern', () => {
     vi.mocked(spawnWithStderr).mockReturnValue({
       exitCode: 1,
       stderr: 'Error: some unrelated failure',
-      stdout: '',
     });
     const exitCode = runClaude('my prompt', '/tmp/repo');
     expect(exitCode).toBe(1);

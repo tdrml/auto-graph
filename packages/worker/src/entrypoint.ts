@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, readFileSync, unlinkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import type { WorkerEnv, WorkerModule } from './types.js';
 import { exec, spawn, spawnWithStderr } from './exec.js';
@@ -141,11 +141,20 @@ export function runClaude(systemPrompt: string, cwd: string): number {
   writeFileSync(promptFile, systemPrompt, 'utf-8');
 
   const model = process.env['CLAUDE_MODEL'] ?? 'claude-opus-4-6';
-  const { exitCode, stderr, stdout } = spawnWithStderr(
-    'sh',
-    ['-c', `cat "${promptFile}" | claude -p --dangerously-skip-permissions --model ${model}`],
+  const stdoutCapture = join(tmpdir(), `ag-stdout-${Date.now()}.log`);
+
+  // Use tee to stream stdout in real-time to CloudWatch while capturing a
+  // copy for rate-limit pattern matching. PIPESTATUS preserves claude's exit
+  // code despite the pipeline.
+  const { exitCode, stderr } = spawnWithStderr(
+    'bash',
+    ['-c', `cat "${promptFile}" | claude -p --dangerously-skip-permissions --model ${model} | tee "${stdoutCapture}"; exit \${PIPESTATUS[1]}`],
     { cwd, env: { ...process.env } },
   );
+
+  let stdout = '';
+  try { stdout = readFileSync(stdoutCapture, 'utf-8'); } catch { /* may not exist */ }
+  try { unlinkSync(stdoutCapture); } catch { /* ignore */ }
 
   const combined = `${stderr}\n${stdout}`;
   if (exitCode !== 0 && RATE_LIMIT_PATTERNS.some((p) => p.test(combined))) {
