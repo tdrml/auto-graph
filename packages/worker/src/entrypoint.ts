@@ -127,6 +127,7 @@ const RATE_LIMIT_PATTERNS = [
   /quota.?exceeded/i,
   /too many requests/i,
   /\b429\b/,
+  /out of .* usage/i,
 ];
 
 /** Exit code signalling a rate/usage limit (distinct from generic failure). */
@@ -140,13 +141,14 @@ export function runClaude(systemPrompt: string, cwd: string): number {
   writeFileSync(promptFile, systemPrompt, 'utf-8');
 
   const model = process.env['CLAUDE_MODEL'] ?? 'claude-opus-4-6';
-  const { exitCode, stderr } = spawnWithStderr(
+  const { exitCode, stderr, stdout } = spawnWithStderr(
     'sh',
     ['-c', `cat "${promptFile}" | claude -p --dangerously-skip-permissions --model ${model}`],
     { cwd, env: { ...process.env } },
   );
 
-  if (exitCode !== 0 && RATE_LIMIT_PATTERNS.some((p) => p.test(stderr))) {
+  const combined = `${stderr}\n${stdout}`;
+  if (exitCode !== 0 && RATE_LIMIT_PATTERNS.some((p) => p.test(combined))) {
     console.error('[entrypoint] Detected rate/usage limit in Claude CLI output');
     return RATE_LIMIT_EXIT_CODE;
   }

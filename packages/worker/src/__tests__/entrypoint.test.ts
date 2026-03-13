@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../exec.js', () => ({
   exec: vi.fn(),
   spawn: vi.fn().mockReturnValue(0),
-  spawnWithStderr: vi.fn().mockReturnValue({ exitCode: 0, stderr: '' }),
+  spawnWithStderr: vi.fn().mockReturnValue({ exitCode: 0, stderr: '', stdout: '' }),
 }));
 
 vi.mock('node:child_process', () => ({
@@ -307,7 +307,7 @@ describe('decodeSystemPrompt', () => {
 
 describe('runClaude', () => {
   it('writes prompt to file and pipes to claude via stdin', () => {
-    vi.mocked(spawnWithStderr).mockReturnValue({ exitCode: 0, stderr: '' });
+    vi.mocked(spawnWithStderr).mockReturnValue({ exitCode: 0, stderr: '', stdout: '' });
     const exitCode = runClaude('my prompt', '/tmp/repo');
     expect(vi.mocked(writeFileSync)).toHaveBeenCalledWith(
       '/tmp/repo/.claude-prompt.txt',
@@ -323,7 +323,7 @@ describe('runClaude', () => {
   });
 
   it('returns the exit code from claude', () => {
-    vi.mocked(spawnWithStderr).mockReturnValue({ exitCode: 1, stderr: '' });
+    vi.mocked(spawnWithStderr).mockReturnValue({ exitCode: 1, stderr: '', stdout: '' });
     const exitCode = runClaude('my prompt', '/tmp/repo');
     expect(exitCode).toBe(1);
   });
@@ -332,6 +332,17 @@ describe('runClaude', () => {
     vi.mocked(spawnWithStderr).mockReturnValue({
       exitCode: 1,
       stderr: 'Error: rate limit exceeded for this account',
+      stdout: '',
+    });
+    const exitCode = runClaude('my prompt', '/tmp/repo');
+    expect(exitCode).toBe(10);
+  });
+
+  it('returns RATE_LIMIT_EXIT_CODE when stdout contains usage limit message', () => {
+    vi.mocked(spawnWithStderr).mockReturnValue({
+      exitCode: 1,
+      stderr: '',
+      stdout: "You're out of extra usage · resets 3am (UTC)",
     });
     const exitCode = runClaude('my prompt', '/tmp/repo');
     expect(exitCode).toBe(10);
@@ -341,6 +352,7 @@ describe('runClaude', () => {
     vi.mocked(spawnWithStderr).mockReturnValue({
       exitCode: 1,
       stderr: 'Error: some unrelated failure',
+      stdout: '',
     });
     const exitCode = runClaude('my prompt', '/tmp/repo');
     expect(exitCode).toBe(1);
