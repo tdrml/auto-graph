@@ -206,4 +206,7 @@ A weekly scheduled workflow rebuilds the worker Docker image every Monday to pic
 - [High-Level Design](docs/HLD.md) — core purpose, components, data flow, use cases
 - [Architecture](docs/ARCHITECTURE.md) — tech stack, data models, API specs, deployment strategy
 - [Digital Publishing](docs/PUBLISHING.md) — manuscript to EPUB/PDF, distribution platforms, pseudonym guide
+- [Manuscript Prep](docs/MANUSCRIPT-PREP.md) — front matter, back matter, typography, EPUB assembly
+- [Cover Design](docs/COVER-DESIGN.md) — AI cover image generation and title text overlay
+- [KDP Listing & Launch](docs/KDP-LISTING.md) — blurb, keywords, categories, pricing, AI disclosure, launch strategy
 - [Publishing Automation](docs/PUBLISHING-AUTOMATION.md) — integrating ebook builds into the pipeline

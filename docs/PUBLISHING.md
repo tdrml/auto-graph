@@ -27,7 +27,9 @@ The `manuscript/` directory contains the source material for publishing. Each ch
 - [Pandoc](https://pandoc.org/) — document converter
 - [EPUBCheck](https://www.w3.org/publishing/epubcheck/) — EPUB validation
 - [Kindle Previewer](https://www.amazon.com/Kindle-Previewer/b?node=21381691011) — Amazon EPUB testing
-- A cover image (minimum 2560x1600px for KDP)
+- A cover image (minimum 2560x1600px for KDP) — see [Cover Design](COVER-DESIGN.md)
+- Front matter, back matter, and EPUB styles — see [Manuscript Prep](MANUSCRIPT-PREP.md)
+- KDP listing details (blurb, keywords, categories) — see [KDP Listing & Launch](KDP-LISTING.md)
 - For PDF/print: a LaTeX distribution (e.g. TeX Live) with XeLaTeX
 
 ## Book Repository Setup
