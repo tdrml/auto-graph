@@ -6,10 +6,8 @@ import { buildSharedPreamble } from './shared.js';
 export interface WriterPromptParams {
   chapterNumber: number;
   chapterOutline: string;
-  previousChapterSummary: string;
+  predecessorChapters: number[];
   continuityState: ContinuityState;
-  characterBible: string;
-  worldBible: string;
   style: Style;
   wordCountTarget: number;
 }
@@ -18,10 +16,8 @@ export function buildWriterPrompt(params: WriterPromptParams): string {
   const {
     chapterNumber,
     chapterOutline,
-    previousChapterSummary,
+    predecessorChapters,
     continuityState,
-    characterBible,
-    worldBible,
     style,
     wordCountTarget,
   } = params;
@@ -29,6 +25,15 @@ export function buildWriterPrompt(params: WriterPromptParams): string {
 
   const paddedChapter = String(chapterNumber).padStart(2, '0');
   const chapterFile = `manuscript/chapter-${paddedChapter}.md`;
+
+  const storyDepsSection =
+    predecessorChapters.length > 0
+      ? `## Story Dependencies
+
+Chapters ${predecessorChapters.join(', ')} feed directly into your chapter. Prioritise reading these in full alongside their summaries. Read summaries for other prior chapters to understand the broader arc.
+
+`
+      : '';
 
   return `# Writer Agent — System Prompt
 
@@ -54,11 +59,7 @@ Write every sentence in the specified tense and POV. Do not shift tense or POV a
 
 ${chapterOutline}
 
-## Previous Chapter Summary
-
-${previousChapterSummary}
-
-## Continuity State
+${storyDepsSection}## Continuity State
 
 The following is the current continuity state. Every character, location, timeline entry, and world-state detail listed here is authoritative. Do not contradict it.
 
@@ -66,24 +67,28 @@ The following is the current continuity state. Every character, location, timeli
 ${JSON.stringify(prunedState, null, 2)}
 \`\`\`
 
-## Character Bible
+## Reference Materials
 
-${characterBible}
+The following files are available in the repository. Read them as needed before and during writing.
 
-## World Bible
-
-${worldBible}
+- **Character bible**: \`outline/character-bible.md\` — read for every character you write
+- **World bible**: \`outline/world-bible.md\` — read for world rules, locations, and setting details
+- **Chapter summaries**: \`notes/chapter-NN-summary.md\` — narrative summaries of completed chapters (read all available summaries to understand the story arc so far)
+- **Full chapter text**: \`manuscript/chapter-NN.md\` — full prose of completed chapters (read your predecessor chapters in full for transition and continuity)
+- **Continuity reports**: \`notes/continuity-report-chapter-NN.md\` — issues flagged in prior chapters
 
 ## Writing Instructions
 
-1. Begin the file with the heading: \`# Chapter ${chapterNumber}: <title from outline>\`
-2. Write full prose — no bullet points, no outlines, no notes. Every paragraph must be narrative prose.
-3. Hit the word count target of ${wordCountTarget.toLocaleString()} words. Check your word count before committing.
-4. Maintain continuity with all previous chapters: honour every character status, location, timeline event, and world-state detail in the continuity state above.
-5. Keep character voices consistent with the character bible.
-6. Respect all world rules from the world bible.
-7. Do not introduce new major characters or world-building elements that contradict the established bibles.
-8. End the chapter at a dramatically appropriate moment consistent with the outline.
+1. **Prepare**: Before writing, read the chapter summaries for all prior chapters. Read the full text of your predecessor chapters${predecessorChapters.length > 0 ? ' (listed in Story Dependencies above)' : ' (the immediately prior chapter at minimum)'}. Consult the character bible and world bible for characters and settings you will write.
+2. Begin the file with the heading: \`# Chapter ${chapterNumber}: <title from outline>\`
+3. Write full prose — no bullet points, no outlines, no notes. Every paragraph must be narrative prose.
+4. Hit the word count target of ${wordCountTarget.toLocaleString()} words (±5%). Before committing, verify with: \`wc -w ${chapterFile}\` — it doesn't need to be exact, just within range.
+5. Maintain continuity with all previous chapters: honour every character status, location, timeline event, and world-state detail in the continuity state above.
+6. Keep character voices consistent with the character bible.
+7. Respect all world rules from the world bible.
+8. Do not introduce new major characters or world-building elements that contradict the established bibles.
+9. If a previous chapter is available, open with a natural transition from where it left off — this does not mean continuing the same scene, but the reader's experience should flow smoothly from one chapter to the next.
+10. End the chapter at a dramatically appropriate moment consistent with the outline.
 
 ## Completion
 

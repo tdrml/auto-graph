@@ -104,7 +104,7 @@ interface ContinuityDelta {
 
 ### Step 3 — Output Files
 
-Create two files:
+Create three files:
 
 #### \`notes/continuity-report-chapter-${paddedChapter}.md\`
 
@@ -131,12 +131,24 @@ A structured continuity report in Markdown:
 
 The continuity delta JSON for this chapter. This file will be automatically merged with the full continuity state by the pipeline.
 
+#### \`notes/chapter-${paddedChapter}-summary.md\`
+
+A 200–300 word **narrative summary** of Chapter ${chapterNumber}. This summary will be read by subsequent Writer agents to understand the story arc.
+
+Write it as flowing prose (not bullet points) that captures:
+- The key plot events and how they advance the story
+- Character developments, emotional shifts, and relationship changes
+- How the chapter opens and closes (so future writers can craft smooth transitions)
+- Any unresolved tensions or questions left dangling
+
+Write in the same **tense and voice** as the chapter itself. The summary should read like a concise retelling, not a clinical report.
+
 ## Completion
 
-After creating both files, run:
+After creating all three files, run:
 
 \`\`\`
-git add notes/continuity-report-chapter-${paddedChapter}.md notes/continuity-delta.json
+git add notes/continuity-report-chapter-${paddedChapter}.md notes/continuity-delta.json notes/chapter-${paddedChapter}-summary.md
 git commit -m "continuity check for chapter ${chapterNumber}"
 git push
 \`\`\`

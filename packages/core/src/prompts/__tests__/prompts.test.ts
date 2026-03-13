@@ -245,10 +245,8 @@ describe('buildWriterPrompt', () => {
   const params: Parameters<typeof buildWriterPrompt>[0] = {
     chapterNumber: 5,
     chapterOutline: '## Chapter 5: The Descent\n\nAlice descends into the underground city.',
-    previousChapterSummary: 'Alice found the entrance to the underground passage.',
+    predecessorChapters: [3, 4],
     continuityState: baseContinuityState,
-    characterBible: '# Characters\n\nAlice — brave archaeologist',
-    worldBible: '# World\n\nThe city is lit by bioluminescent fungi.',
     style: testStyle,
     wordCountTarget: 4000,
   };
@@ -285,11 +283,6 @@ describe('buildWriterPrompt', () => {
     expect(result).toContain('Alice descends into the underground city.');
   });
 
-  it('includes the previous chapter summary', () => {
-    const result = buildWriterPrompt(params);
-    expect(result).toContain('Alice found the entrance to the underground passage.');
-  });
-
   it('includes the continuity state as JSON', () => {
     const result = buildWriterPrompt(params);
     expect(result).toContain('"characters"');
@@ -298,14 +291,29 @@ describe('buildWriterPrompt', () => {
     expect(result).toContain('"worldState"');
   });
 
-  it('embeds the character bible', () => {
+  it('includes story dependencies section with predecessor chapters', () => {
     const result = buildWriterPrompt(params);
-    expect(result).toContain('brave archaeologist');
+    expect(result).toContain('Story Dependencies');
+    expect(result).toContain('Chapters 3, 4');
   });
 
-  it('embeds the world bible', () => {
+  it('omits story dependencies section when no predecessors', () => {
+    const result = buildWriterPrompt({ ...params, predecessorChapters: [] });
+    expect(result).not.toContain('## Story Dependencies');
+  });
+
+  it('references character bible, world bible, and summary files', () => {
     const result = buildWriterPrompt(params);
-    expect(result).toContain('bioluminescent fungi');
+    expect(result).toContain('outline/character-bible.md');
+    expect(result).toContain('outline/world-bible.md');
+    expect(result).toContain('notes/chapter-NN-summary.md');
+    expect(result).toContain('manuscript/chapter-NN.md');
+  });
+
+  it('instructs agent to read summaries and predecessors before writing', () => {
+    const result = buildWriterPrompt(params);
+    expect(result).toContain('read the chapter summaries');
+    expect(result).toContain('predecessor chapters');
   });
 
   it('instructs PR creation via gh CLI', () => {
@@ -585,6 +593,23 @@ describe('buildContinuityCheckerPrompt', () => {
     const result = buildContinuityCheckerPrompt({ ...params, chapterNumber: 15 });
     expect(result).toContain('continuity-report-chapter-15.md');
     expect(result).toContain('Chapter 15');
+  });
+
+  it('instructs creation of a chapter summary file', () => {
+    const result = buildContinuityCheckerPrompt(params);
+    expect(result).toContain('notes/chapter-03-summary.md');
+  });
+
+  it('includes summary writing guidelines', () => {
+    const result = buildContinuityCheckerPrompt(params);
+    expect(result).toContain('narrative summary');
+    expect(result).toContain('200');
+    expect(result).toContain('300');
+  });
+
+  it('includes summary file in git add command', () => {
+    const result = buildContinuityCheckerPrompt(params);
+    expect(result).toContain('git add notes/continuity-report-chapter-03.md notes/continuity-delta.json notes/chapter-03-summary.md');
   });
 });
 

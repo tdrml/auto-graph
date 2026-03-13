@@ -183,9 +183,7 @@ beforeEach(() => {
 
   mockGitHubClientMethods = {
     getFileContent: vi.fn()
-      .mockResolvedValueOnce(makeFileContent('# Master Outline'))
-      .mockResolvedValueOnce(makeFileContent('# Character Bible'))
-      .mockResolvedValueOnce(makeFileContent('# World Bible')),
+      .mockResolvedValueOnce(makeFileContent('# Master Outline')),
   };
   vi.mocked(createGitHubClient).mockReturnValue(mockGitHubClientMethods as never);
 
@@ -219,7 +217,7 @@ describe('TRIGGER_CHAPTER — happy path', () => {
     expect(mockTaskGraphServiceMethods.getLatest).toHaveBeenCalledWith('proj-123');
   });
 
-  it('fetches outline and bibles from GitHub', async () => {
+  it('fetches outline from GitHub', async () => {
     const workItem = { type: 'TRIGGER_CHAPTER' as const, projectId: 'proj-123', nodeId: 'node-1', chapterNumber: 1 };
     const event = makeEvent([makeRecord(workItem)]);
 
@@ -230,16 +228,18 @@ describe('TRIGGER_CHAPTER — happy path', () => {
       'outline/master-outline.md',
       'main',
     );
-    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
-      { owner: 'test-org', repo: 'the-dark-tower' },
-      'outline/character-bible.md',
-      'main',
-    );
-    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
-      { owner: 'test-org', repo: 'the-dark-tower' },
-      'outline/world-bible.md',
-      'main',
-    );
+  });
+
+  it('does not fetch character bible or world bible (writer reads from repo)', async () => {
+    const workItem = { type: 'TRIGGER_CHAPTER' as const, projectId: 'proj-123', nodeId: 'node-1', chapterNumber: 1 };
+    const event = makeEvent([makeRecord(workItem)]);
+
+    await handler(event, {} as never, () => {});
+
+    const calls = mockGitHubClientMethods.getFileContent.mock.calls;
+    const paths = calls.map((c: unknown[]) => c[1]);
+    expect(paths).not.toContain('outline/character-bible.md');
+    expect(paths).not.toContain('outline/world-bible.md');
   });
 
   it('builds the writer prompt with decoded file content', async () => {
@@ -252,13 +252,11 @@ describe('TRIGGER_CHAPTER — happy path', () => {
     const [params] = vi.mocked(buildWriterPrompt).mock.calls[0]!;
     expect(params.chapterNumber).toBe(1);
     expect(params.chapterOutline).toBe('# Master Outline');
-    expect(params.characterBible).toBe('# Character Bible');
-    expect(params.worldBible).toBe('# World Bible');
     expect(params.wordCountTarget).toBe(30000); // 90000 / 3
     expect(params.style).toEqual(validProject.config.style);
   });
 
-  it('uses empty continuity state for first chapter', async () => {
+  it('uses empty continuity state and no predecessors for first chapter', async () => {
     const workItem = { type: 'TRIGGER_CHAPTER' as const, projectId: 'proj-123', nodeId: 'node-1', chapterNumber: 1 };
     const event = makeEvent([makeRecord(workItem)]);
 
@@ -271,114 +269,10 @@ describe('TRIGGER_CHAPTER — happy path', () => {
       plotThreads: [],
       worldState: {},
     });
-    expect(params.previousChapterSummary).toBe('');
+    expect(params.predecessorChapters).toEqual([]);
   });
 
-  it('loads continuity state from repo file notes/continuity-state.json', async () => {
-    // Simulate chapter 2 trigger — continuity state is now read from the repo file
-    const taskGraphWithMergedChapter1 = {
-      ...validTaskGraph,
-      nodes: [
-        {
-          nodeId: 'node-1',
-          chapterNumber: 1,
-          title: 'The Gunslinger',
-          status: 'MERGED' as const,
-          dependencies: [],
-          revisionRound: 0,
-        },
-        {
-          nodeId: 'node-2',
-          chapterNumber: 2,
-          title: 'The Man in Black',
-          status: 'PENDING' as const,
-          dependencies: ['node-1'],
-          revisionRound: 0,
-        },
-      ],
-    };
-    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(taskGraphWithMergedChapter1);
-
-    const continuityStateJson = JSON.stringify({
-      characters: [{ name: 'Roland', aliases: [], currentLocation: 'Desert', status: 'alive', lastAppearanceChapter: 1, relationships: [] }],
-      timeline: [],
-      plotThreads: [],
-      worldState: { weather: 'dry' },
-    });
-
-    // Mock getFileContent for outline/bibles + continuity-state.json + chapter 1 summary
-    mockGitHubClientMethods.getFileContent
-      .mockReset()
-      .mockResolvedValueOnce(makeFileContent('# Master Outline'))
-      .mockResolvedValueOnce(makeFileContent('# Character Bible'))
-      .mockResolvedValueOnce(makeFileContent('# World Bible'))
-      .mockResolvedValueOnce(makeFileContent(continuityStateJson))
-      .mockResolvedValueOnce(makeFileContent('# Chapter 1 content'));
-
-    const workItem = { type: 'TRIGGER_CHAPTER' as const, projectId: 'proj-123', nodeId: 'node-2', chapterNumber: 2 };
-    const event = makeEvent([makeRecord(workItem)]);
-
-    await handler(event, {} as never, () => {});
-
-    // Verify getFileContent was called for notes/continuity-state.json
-    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
-      { owner: 'test-org', repo: 'the-dark-tower' },
-      'notes/continuity-state.json',
-      'main',
-    );
-
-    const [params] = vi.mocked(buildWriterPrompt).mock.calls[0]!;
-    expect(params.continuityState.characters[0]?.name).toBe('Roland');
-    expect(params.continuityState.worldState).toEqual({ weather: 'dry' });
-  });
-
-  it('fetches previous chapter content as summary', async () => {
-    const taskGraphWithMergedChapter1 = {
-      ...validTaskGraph,
-      nodes: [
-        {
-          nodeId: 'node-1',
-          chapterNumber: 1,
-          title: 'The Gunslinger',
-          status: 'MERGED' as const,
-          dependencies: [],
-          revisionRound: 0,
-        },
-        {
-          nodeId: 'node-2',
-          chapterNumber: 2,
-          title: 'The Man in Black',
-          status: 'PENDING' as const,
-          dependencies: ['node-1'],
-          revisionRound: 0,
-        },
-      ],
-    };
-    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(taskGraphWithMergedChapter1);
-
-    mockGitHubClientMethods.getFileContent
-      .mockReset()
-      .mockResolvedValueOnce(makeFileContent('# Master Outline'))
-      .mockResolvedValueOnce(makeFileContent('# Character Bible'))
-      .mockResolvedValueOnce(makeFileContent('# World Bible'))
-      .mockResolvedValueOnce(makeFileContent('{}')) // notes/continuity-state.json
-      .mockResolvedValueOnce(makeFileContent('# Chapter 1 prose content'));
-
-    const workItem = { type: 'TRIGGER_CHAPTER' as const, projectId: 'proj-123', nodeId: 'node-2', chapterNumber: 2 };
-    const event = makeEvent([makeRecord(workItem)]);
-
-    await handler(event, {} as never, () => {});
-
-    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
-      { owner: 'test-org', repo: 'the-dark-tower' },
-      'manuscript/chapter-01.md',
-      'main',
-    );
-    const [params] = vi.mocked(buildWriterPrompt).mock.calls[0]!;
-    expect(params.previousChapterSummary).toBe('# Chapter 1 prose content');
-  });
-
-  it('uses empty summary when previous chapter file does not exist', async () => {
+  it('resolves DAG predecessors to chapter numbers', async () => {
     const taskGraphWithMergedChapter1 = {
       ...validTaskGraph,
       nodes: [
@@ -391,10 +285,7 @@ describe('TRIGGER_CHAPTER — happy path', () => {
     mockGitHubClientMethods.getFileContent
       .mockReset()
       .mockResolvedValueOnce(makeFileContent('# Master Outline'))
-      .mockResolvedValueOnce(makeFileContent('# Character Bible'))
-      .mockResolvedValueOnce(makeFileContent('# World Bible'))
-      .mockResolvedValueOnce(makeFileContent('{}')) // notes/continuity-state.json
-      .mockRejectedValueOnce(new Error('Not Found'));
+      .mockResolvedValueOnce(makeFileContent('{}')); // notes/continuity-state.json
 
     const workItem = { type: 'TRIGGER_CHAPTER' as const, projectId: 'proj-123', nodeId: 'node-2', chapterNumber: 2 };
     const event = makeEvent([makeRecord(workItem)]);
@@ -402,7 +293,70 @@ describe('TRIGGER_CHAPTER — happy path', () => {
     await handler(event, {} as never, () => {});
 
     const [params] = vi.mocked(buildWriterPrompt).mock.calls[0]!;
-    expect(params.previousChapterSummary).toBe('');
+    expect(params.predecessorChapters).toEqual([1]);
+  });
+
+  it('resolves multiple DAG predecessors sorted by chapter number', async () => {
+    const parallelTaskGraph = {
+      ...validTaskGraph,
+      nodes: [
+        { nodeId: 'node-1', chapterNumber: 1, title: 'Ch 1', status: 'MERGED' as const, dependencies: [], revisionRound: 0 },
+        { nodeId: 'node-2', chapterNumber: 2, title: 'Ch 2', status: 'MERGED' as const, dependencies: [], revisionRound: 0 },
+        { nodeId: 'node-3', chapterNumber: 3, title: 'Ch 3', status: 'PENDING' as const, dependencies: ['node-2', 'node-1'], revisionRound: 0 },
+      ],
+    };
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(parallelTaskGraph);
+
+    mockGitHubClientMethods.getFileContent
+      .mockReset()
+      .mockResolvedValueOnce(makeFileContent('# Master Outline'))
+      .mockResolvedValueOnce(makeFileContent('{}')); // notes/continuity-state.json
+
+    const workItem = { type: 'TRIGGER_CHAPTER' as const, projectId: 'proj-123', nodeId: 'node-3', chapterNumber: 3 };
+    const event = makeEvent([makeRecord(workItem)]);
+
+    await handler(event, {} as never, () => {});
+
+    const [params] = vi.mocked(buildWriterPrompt).mock.calls[0]!;
+    expect(params.predecessorChapters).toEqual([1, 2]);
+  });
+
+  it('loads continuity state from repo file notes/continuity-state.json', async () => {
+    const taskGraphWithMergedChapter1 = {
+      ...validTaskGraph,
+      nodes: [
+        { nodeId: 'node-1', chapterNumber: 1, title: 'The Gunslinger', status: 'MERGED' as const, dependencies: [], revisionRound: 0 },
+        { nodeId: 'node-2', chapterNumber: 2, title: 'The Man in Black', status: 'PENDING' as const, dependencies: ['node-1'], revisionRound: 0 },
+      ],
+    };
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(taskGraphWithMergedChapter1);
+
+    const continuityStateJson = JSON.stringify({
+      characters: [{ name: 'Roland', aliases: [], currentLocation: 'Desert', status: 'alive', lastAppearanceChapter: 1, relationships: [] }],
+      timeline: [],
+      plotThreads: [],
+      worldState: { weather: 'dry' },
+    });
+
+    mockGitHubClientMethods.getFileContent
+      .mockReset()
+      .mockResolvedValueOnce(makeFileContent('# Master Outline'))
+      .mockResolvedValueOnce(makeFileContent(continuityStateJson));
+
+    const workItem = { type: 'TRIGGER_CHAPTER' as const, projectId: 'proj-123', nodeId: 'node-2', chapterNumber: 2 };
+    const event = makeEvent([makeRecord(workItem)]);
+
+    await handler(event, {} as never, () => {});
+
+    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
+      { owner: 'test-org', repo: 'the-dark-tower' },
+      'notes/continuity-state.json',
+      'main',
+    );
+
+    const [params] = vi.mocked(buildWriterPrompt).mock.calls[0]!;
+    expect(params.continuityState.characters[0]?.name).toBe('Roland');
+    expect(params.continuityState.worldState).toEqual({ weather: 'dry' });
   });
 
   it('acquires the repo lock before launching writer task', async () => {

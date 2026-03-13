@@ -56,18 +56,18 @@ export const handler = withSQSHandler(async (workItem, context) => {
     throw new Error(`Node not found: ${nodeId}`);
   }
 
+  // Resolve DAG predecessors to chapter numbers
+  const predecessorChapters = node.dependencies
+    .map((depId) => taskGraph.nodes.find((n) => n.nodeId === depId))
+    .filter((n) => n !== undefined)
+    .map((n) => n.chapterNumber)
+    .sort((a, b) => a - b);
+
   const github = createGitHubClient(config.GITHUB_TOKEN, logger);
   const repo = { owner: config.GITHUB_ORG, repo: project.repoName };
 
-  const [masterOutlineFile, characterBibleFile, worldBibleFile] = await Promise.all([
-    github.getFileContent(repo, 'outline/master-outline.md', 'main'),
-    github.getFileContent(repo, 'outline/character-bible.md', 'main'),
-    github.getFileContent(repo, 'outline/world-bible.md', 'main'),
-  ]);
-
+  const masterOutlineFile = await github.getFileContent(repo, 'outline/master-outline.md', 'main');
   const chapterOutline = Buffer.from(masterOutlineFile.content, 'base64').toString('utf-8');
-  const characterBible = Buffer.from(characterBibleFile.content, 'base64').toString('utf-8');
-  const worldBible = Buffer.from(worldBibleFile.content, 'base64').toString('utf-8');
 
   // Load continuity state from repo (written by continuity-checker after each merge)
   let continuityState: ContinuityState = EMPTY_CONTINUITY_STATE;
@@ -81,24 +81,6 @@ export const handler = withSQSHandler(async (workItem, context) => {
     }
   }
 
-  // Fetch previous chapter content as summary if it exists
-  let previousChapterSummary = '';
-  if (chapterNumber > 1) {
-    const paddedPrev = String(chapterNumber - 1).padStart(2, '0');
-    try {
-      const prevChapterFile = await github.getFileContent(
-        repo,
-        `manuscript/chapter-${paddedPrev}.md`,
-        'main',
-      );
-      previousChapterSummary = Buffer.from(prevChapterFile.content, 'base64').toString('utf-8');
-    } catch {
-      logger.info('Previous chapter content not found, using empty summary', {
-        prevChapterNumber: chapterNumber - 1,
-      });
-    }
-  }
-
   const wordCountTarget = Math.floor(
     project.config.targetWordCount / project.config.chapterCount,
   );
@@ -106,10 +88,8 @@ export const handler = withSQSHandler(async (workItem, context) => {
   const systemPrompt = buildWriterPrompt({
     chapterNumber,
     chapterOutline,
-    previousChapterSummary,
+    predecessorChapters,
     continuityState,
-    characterBible,
-    worldBible,
     style: project.config.style,
     wordCountTarget,
   });
