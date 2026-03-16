@@ -41,6 +41,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
     targetWordCount: project.config.targetWordCount,
     chapterCount: project.config.chapterCount,
     style: project.config.style,
+    series: project.config.series,
   });
 
   const runId = randomUUID();

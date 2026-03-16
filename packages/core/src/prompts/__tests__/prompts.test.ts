@@ -9,7 +9,7 @@ import { buildAuditorPrompt } from '../auditor.js';
 import { buildSharedPreamble, GUARD_RAILS, CLI_INSTRUCTIONS, REPO_CONVENTIONS } from '../shared.js';
 import { ProjectType } from '../../config/schemas.js';
 import type { ContinuityState } from '../../writing/types.js';
-import type { Style } from '../../config/types.js';
+import type { Style, SeriesConfig } from '../../config/types.js';
 
 // ---------------------------------------------------------------------------
 // Shared fixtures
@@ -694,5 +694,222 @@ describe('buildAuditorPrompt', () => {
     const result = buildAuditorPrompt(params);
     expect(result).toContain('**zero** issues');
     expect(result).toContain('skip issue creation');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Series support across all prompts
+// ---------------------------------------------------------------------------
+
+const testSeriesConfig: SeriesConfig = {
+  bookNumber: 2,
+  previousBooks: [{ repo: 'tdrml/the-house-knows' }],
+  seriesBible:
+    'This is a duology exploring themes of memory and identity. Book 2 focuses on consequences.',
+};
+
+describe('buildOutlinerPrompt — series support', () => {
+  const baseParams = {
+    title: 'The House Remembers',
+    premise: 'Six months later, the house starts manifesting future memories.',
+    genre: 'Horror',
+    projectType: ProjectType.NOVEL,
+    targetWordCount: 85000,
+    chapterCount: 22,
+    style: testStyle,
+  };
+
+  it('includes series context section when series config is provided', () => {
+    const result = buildOutlinerPrompt({ ...baseParams, series: testSeriesConfig });
+    expect(result).toContain('Series Context');
+    expect(result).toContain('Book 2');
+  });
+
+  it('does not include series context when series config is absent', () => {
+    const result = buildOutlinerPrompt(baseParams);
+    expect(result).not.toContain('Series Context');
+    expect(result).not.toContain('reference/');
+  });
+
+  it('embeds the series bible text', () => {
+    const result = buildOutlinerPrompt({ ...baseParams, series: testSeriesConfig });
+    expect(result).toContain('duology exploring themes of memory and identity');
+  });
+
+  it('references previous book reference directory paths', () => {
+    const result = buildOutlinerPrompt({ ...baseParams, series: testSeriesConfig });
+    expect(result).toContain('reference/book-N/outline/character-bible.md');
+    expect(result).toContain('reference/book-N/outline/world-bible.md');
+    expect(result).toContain('reference/book-N/outline/master-outline.md');
+    expect(result).toContain('reference/book-N/notes/continuity-state.json');
+    expect(result).toContain('reference/book-N/notes/chapter-NN-summary.md');
+    expect(result).toContain('reference/series-bible.md');
+  });
+
+  it('includes required reading instructions', () => {
+    const result = buildOutlinerPrompt({ ...baseParams, series: testSeriesConfig });
+    expect(result).toContain('Required Reading Before Outlining');
+    expect(result).toContain('Read everything before you begin outlining');
+  });
+
+  it('includes series continuity requirements for character bible', () => {
+    const result = buildOutlinerPrompt({ ...baseParams, series: testSeriesConfig });
+    expect(result).toContain('[RETURNING]');
+    expect(result).toContain('[NEW]');
+  });
+
+  it('includes series continuity requirements for master outline', () => {
+    const result = buildOutlinerPrompt({ ...baseParams, series: testSeriesConfig });
+    expect(result).toContain('open plot threads from previous books');
+    expect(result).toContain('series arc');
+  });
+
+  it('includes series continuity notes requirement for research notes', () => {
+    const result = buildOutlinerPrompt({ ...baseParams, series: testSeriesConfig });
+    expect(result).toContain('Series Continuity Notes');
+  });
+
+  it('shows book number in project brief', () => {
+    const result = buildOutlinerPrompt({ ...baseParams, series: testSeriesConfig });
+    expect(result).toContain('**Series**: Book 2');
+  });
+});
+
+describe('buildWriterPrompt — series support', () => {
+  const baseParams = {
+    chapterNumber: 3,
+    chapterOutline: '## Chapter 3\n\nEvents happen.',
+    predecessorChapters: [1, 2],
+    continuityState: baseContinuityState,
+    style: testStyle,
+    wordCountTarget: 4000,
+  };
+
+  it('includes series reference materials when seriesBookNumber is provided', () => {
+    const result = buildWriterPrompt({ ...baseParams, seriesBookNumber: 2 });
+    expect(result).toContain('Series Reference Materials');
+    expect(result).toContain('Book 2');
+  });
+
+  it('does not include series section when seriesBookNumber is absent', () => {
+    const result = buildWriterPrompt(baseParams);
+    expect(result).not.toContain('Series Reference Materials');
+  });
+
+  it('references previous book character and world bibles', () => {
+    const result = buildWriterPrompt({ ...baseParams, seriesBookNumber: 2 });
+    expect(result).toContain('reference/book-N/outline/character-bible.md');
+    expect(result).toContain('reference/book-N/outline/world-bible.md');
+  });
+
+  it('references previous book continuity states', () => {
+    const result = buildWriterPrompt({ ...baseParams, seriesBookNumber: 2 });
+    expect(result).toContain('reference/book-N/notes/continuity-state.json');
+  });
+
+  it('references series bible', () => {
+    const result = buildWriterPrompt({ ...baseParams, seriesBookNumber: 2 });
+    expect(result).toContain('reference/series-bible.md');
+  });
+
+  it('instructs honouring returning character voice', () => {
+    const result = buildWriterPrompt({ ...baseParams, seriesBookNumber: 2 });
+    expect(result).toContain('returning characters');
+    expect(result).toContain('established voice');
+  });
+});
+
+describe('buildContinuityCheckerPrompt — series support', () => {
+  const baseParams = {
+    chapterContent: '# Chapter 1\n\nAlice walked through the forest.',
+    chapterNumber: 1,
+    characterBible: '# Characters\n\nAlice — protagonist',
+    existingContinuityState: baseContinuityState,
+  };
+
+  it('includes series context when seriesBookNumber is provided', () => {
+    const result = buildContinuityCheckerPrompt({ ...baseParams, seriesBookNumber: 2 });
+    expect(result).toContain('Series Context');
+    expect(result).toContain('Book 2');
+  });
+
+  it('does not include series context when seriesBookNumber is absent', () => {
+    const result = buildContinuityCheckerPrompt(baseParams);
+    expect(result).not.toContain('Series Context');
+  });
+
+  it('references previous book reference materials', () => {
+    const result = buildContinuityCheckerPrompt({ ...baseParams, seriesBookNumber: 2 });
+    expect(result).toContain('reference/book-N/notes/continuity-state.json');
+    expect(result).toContain('reference/book-N/outline/character-bible.md');
+    expect(result).toContain('reference/book-N/outline/world-bible.md');
+  });
+
+  it('adds SERIES_CONTINUITY issue type', () => {
+    const result = buildContinuityCheckerPrompt({ ...baseParams, seriesBookNumber: 2 });
+    expect(result).toContain('SERIES_CONTINUITY');
+  });
+});
+
+describe('buildEditorPrompt — series support', () => {
+  const baseParams = {
+    chapterContent: '# Chapter 1\n\nAlice walked through the forest.',
+    chapterOutline: '## Chapter 1\n\nIntroduce Alice.',
+    style: testStyle,
+    wordCountTarget: 4000,
+    continuityState: baseContinuityState,
+    prNumber: 42,
+  };
+
+  it('includes series continuity criterion when seriesBookNumber is provided', () => {
+    const result = buildEditorPrompt({ ...baseParams, seriesBookNumber: 2 });
+    expect(result).toContain('Series Continuity');
+    expect(result).toContain('Book 2');
+  });
+
+  it('does not include series criterion when seriesBookNumber is absent', () => {
+    const result = buildEditorPrompt(baseParams);
+    expect(result).not.toContain('Series Continuity');
+  });
+
+  it('adds SERIES_CONTINUITY to category list', () => {
+    const result = buildEditorPrompt({ ...baseParams, seriesBookNumber: 2 });
+    expect(result).toContain('SERIES_CONTINUITY');
+  });
+
+  it('does not add SERIES_CONTINUITY to category list for standalone books', () => {
+    const result = buildEditorPrompt(baseParams);
+    expect(result).not.toContain('SERIES_CONTINUITY');
+  });
+});
+
+describe('buildAuditorPrompt — series support', () => {
+  const baseParams = {
+    chapterCount: 22,
+    repoName: 'the-house-remembers',
+  };
+
+  it('includes series context when seriesBookNumber is provided', () => {
+    const result = buildAuditorPrompt({ ...baseParams, seriesBookNumber: 2 });
+    expect(result).toContain('Series Context');
+    expect(result).toContain('Book 2');
+  });
+
+  it('does not include series context when seriesBookNumber is absent', () => {
+    const result = buildAuditorPrompt(baseParams);
+    expect(result).not.toContain('Series Context');
+  });
+
+  it('references previous book reference materials', () => {
+    const result = buildAuditorPrompt({ ...baseParams, seriesBookNumber: 2 });
+    expect(result).toContain('reference/series-bible.md');
+    expect(result).toContain('reference/book-N/outline/character-bible.md');
+    expect(result).toContain('reference/book-N/outline/world-bible.md');
+    expect(result).toContain('reference/book-N/notes/continuity-state.json');
+  });
+
+  it('adds SERIES_INCONSISTENCY issue category', () => {
+    const result = buildAuditorPrompt({ ...baseParams, seriesBookNumber: 2 });
+    expect(result).toContain('SERIES_INCONSISTENCY');
   });
 });

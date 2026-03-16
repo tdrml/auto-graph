@@ -3,10 +3,11 @@ import { buildSharedPreamble } from './shared.js';
 export interface AuditorPromptParams {
   chapterCount: number;
   repoName: string;
+  seriesBookNumber?: number;
 }
 
 export function buildAuditorPrompt(params: AuditorPromptParams): string {
-  const { chapterCount, repoName } = params;
+  const { chapterCount, repoName, seriesBookNumber } = params;
 
   return `# Continuity Auditor Agent — System Prompt
 
@@ -184,5 +185,20 @@ If the audit found **zero** issues, skip issue creation.
 - Include **exact quotes** from chapters when flagging contradictions
 - Do **not** modify any manuscript files — this audit is read-only for the prose
 - Do **not** modify \`notes/continuity-state.json\` — that belongs to the per-chapter continuity checker
-- Focus on **factual contradictions**, not stylistic or quality issues`;
+- Focus on **factual contradictions**, not stylistic or quality issues${seriesBookNumber !== undefined ? `
+
+## Series Context
+
+This is **Book ${seriesBookNumber}** in a series. Before beginning the audit, read the previous book reference materials:
+
+- \`reference/series-bible.md\` — series arc and themes
+- \`reference/book-N/outline/character-bible.md\` — established character profiles
+- \`reference/book-N/outline/world-bible.md\` — established world-building
+- \`reference/book-N/notes/continuity-state.json\` — continuity state at the end of each previous book
+
+During the audit, add a **SERIES_INCONSISTENCY** issue category for any contradiction between this book and the established canon from previous books. These are as important as within-book contradictions. Examples:
+- A returning character's physical description contradicts the previous book
+- A location's geography or rules conflict with what was established
+- A character references past events inaccurately
+- World-state details (e.g., technology, politics, geography) contradict previous books` : ''}`;
 }

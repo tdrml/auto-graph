@@ -70,6 +70,12 @@ export interface MergeResult {
   message: string;
 }
 
+export interface DirectoryEntry {
+  name: string;
+  path: string;
+  type: 'file' | 'dir' | 'symlink' | 'submodule';
+}
+
 export type PRReviewState =
   | 'APPROVED'
   | 'CHANGES_REQUESTED'

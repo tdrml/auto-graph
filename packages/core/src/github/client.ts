@@ -4,6 +4,7 @@ import { throttling } from '@octokit/plugin-throttling';
 import type { Logger } from '../logger/index.js';
 import type {
   CreateRepoResult,
+  DirectoryEntry,
   FileContent,
   IssueResult,
   IssueUpdate,
@@ -516,6 +517,88 @@ export class GitHubClient {
       ref: `refs/heads/${branchName}`,
       sha: refData.object.sha,
     });
+  }
+
+  async listDirectory(
+    repo: RepoRef,
+    path: string,
+    ref?: string,
+    correlationId?: string,
+  ): Promise<DirectoryEntry[]> {
+    const log = correlationId ? this.logger.withCorrelationId(correlationId) : this.logger;
+    log.info('github.listDirectory', { ...repo, path, ref });
+    const { data } = await this.octokit.repos.getContent({
+      owner: repo.owner,
+      repo: repo.repo,
+      path,
+      ...(ref !== undefined ? { ref } : {}),
+    });
+    if (!Array.isArray(data)) {
+      throw new Error(`Path ${path} is not a directory`);
+    }
+    return data.map((entry) => ({
+      name: entry.name,
+      path: entry.path,
+      type: entry.type as DirectoryEntry['type'],
+    }));
+  }
+
+  async commitFiles(
+    repo: RepoRef,
+    files: Array<{ path: string; content: string }>,
+    message: string,
+    branch?: string,
+    correlationId?: string,
+  ): Promise<void> {
+    const log = correlationId ? this.logger.withCorrelationId(correlationId) : this.logger;
+    log.info('github.commitFiles', { ...repo, fileCount: files.length, branch });
+
+    const targetRef = branch ?? 'main';
+
+    const { data: refData } = await this.octokit.git.getRef({
+      owner: repo.owner,
+      repo: repo.repo,
+      ref: `heads/${targetRef}`,
+    });
+    const baseSha = refData.object.sha;
+
+    const { data: commitData } = await this.octokit.git.getCommit({
+      owner: repo.owner,
+      repo: repo.repo,
+      commit_sha: baseSha,
+    });
+    const baseTreeSha = commitData.tree.sha;
+
+    const tree = files.map((f) => ({
+      path: f.path,
+      mode: '100644' as const,
+      type: 'blob' as const,
+      content: f.content,
+    }));
+
+    const { data: treeData } = await this.octokit.git.createTree({
+      owner: repo.owner,
+      repo: repo.repo,
+      base_tree: baseTreeSha,
+      tree,
+    });
+
+    const { data: newCommit } = await this.octokit.git.createCommit({
+      owner: repo.owner,
+      repo: repo.repo,
+      message,
+      tree: treeData.sha,
+      parents: [baseSha],
+    });
+
+    await this.octokit.git.updateRef({
+      owner: repo.owner,
+      repo: repo.repo,
+      ref: `heads/${targetRef}`,
+      sha: newCommit.sha,
+    });
+
+    log.info('github.commitFiles.done', { ...repo, fileCount: files.length });
   }
 }
 

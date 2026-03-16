@@ -10,6 +10,7 @@ export interface WriterPromptParams {
   continuityState: ContinuityState;
   style: Style;
   wordCountTarget: number;
+  seriesBookNumber?: number;
 }
 
 export function buildWriterPrompt(params: WriterPromptParams): string {
@@ -20,6 +21,7 @@ export function buildWriterPrompt(params: WriterPromptParams): string {
     continuityState,
     style,
     wordCountTarget,
+    seriesBookNumber,
   } = params;
   const prunedState = pruneContinuityState(continuityState);
 
@@ -75,7 +77,19 @@ The following files are available in the repository. Read them as needed before 
 - **World bible**: \`outline/world-bible.md\` — read for world rules, locations, and setting details
 - **Chapter summaries**: \`notes/chapter-NN-summary.md\` — narrative summaries of completed chapters (read all available summaries to understand the story arc so far)
 - **Full chapter text**: \`manuscript/chapter-NN.md\` — full prose of completed chapters (read your predecessor chapters in full for transition and continuity)
-- **Continuity reports**: \`notes/continuity-report-chapter-NN.md\` — issues flagged in prior chapters
+- **Continuity reports**: \`notes/continuity-report-chapter-NN.md\` — issues flagged in prior chapters${seriesBookNumber !== undefined ? `
+
+## Series Reference Materials
+
+This is **Book ${seriesBookNumber}** in a series. Previous book materials are available in the \`reference/\` directory. Consult these to ensure continuity with the established canon:
+
+- **Series bible**: \`reference/series-bible.md\` — overarching series direction and themes
+- **Previous character bibles**: \`reference/book-N/outline/character-bible.md\` — consult when writing returning characters to ensure physical descriptions, personality, speech patterns, and relationships are consistent
+- **Previous world bibles**: \`reference/book-N/outline/world-bible.md\` — consult to ensure world-building, locations, rules, and history are consistent
+- **Previous continuity states**: \`reference/book-N/notes/continuity-state.json\` — authoritative state of characters, timeline, and world at the end of each previous book
+- **Previous chapter summaries**: \`reference/book-N/notes/chapter-NN-summary.md\` — narrative summaries of previous book chapters (useful for understanding backstory that characters may reference)
+
+When writing returning characters, honour their established voice and mannerisms from previous books. When referencing past events, ensure accuracy against the previous book's continuity state and chapter summaries.` : ''}
 
 ## Writing Instructions
 

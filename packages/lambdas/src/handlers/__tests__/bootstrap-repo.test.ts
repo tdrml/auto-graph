@@ -88,6 +88,9 @@ let mockProjectServiceMethods: {
 let mockGitHubMethods: {
   createRepo: ReturnType<typeof vi.fn>;
   createScaffold: ReturnType<typeof vi.fn>;
+  getFileContent: ReturnType<typeof vi.fn>;
+  listDirectory: ReturnType<typeof vi.fn>;
+  commitFiles: ReturnType<typeof vi.fn>;
 };
 
 beforeEach(() => {
@@ -106,6 +109,14 @@ beforeEach(() => {
   mockGitHubMethods = {
     createRepo: vi.fn().mockResolvedValue(createdRepo),
     createScaffold: vi.fn().mockResolvedValue(undefined),
+    getFileContent: vi.fn().mockResolvedValue({
+      path: 'test',
+      content: Buffer.from('test content').toString('base64'),
+      sha: 'abc123',
+      encoding: 'base64',
+    }),
+    listDirectory: vi.fn().mockResolvedValue([]),
+    commitFiles: vi.fn().mockResolvedValue(undefined),
   };
   vi.mocked(createGitHubClient).mockReturnValue(mockGitHubMethods as never);
 
@@ -327,5 +338,197 @@ describe('error handling', () => {
     expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-1' }] });
     expect(mockProjectServiceMethods.get).not.toHaveBeenCalled();
     expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Series support
+// ---------------------------------------------------------------------------
+
+const seriesProject = {
+  ...validProject,
+  config: {
+    ...validProject.config,
+    series: {
+      bookNumber: 2,
+      previousBooks: [{ repo: 'test-org/book-one' }],
+      seriesBible: 'This is a duology about memory and identity.',
+    },
+  },
+};
+
+describe('BOOTSTRAP_REPO — series support', () => {
+  it('does not call series reference methods for standalone projects', async () => {
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const event = makeEvent([makeRecord(workItem)]);
+
+    await handler(event, {} as never, () => {});
+
+    expect(mockGitHubMethods.commitFiles).not.toHaveBeenCalled();
+    expect(mockGitHubMethods.listDirectory).not.toHaveBeenCalled();
+  });
+
+  it('fetches reference docs from previous book repo for series projects', async () => {
+    mockProjectServiceMethods.get.mockResolvedValueOnce(seriesProject);
+    mockGitHubMethods.listDirectory.mockResolvedValueOnce([
+      { name: 'chapter-01-summary.md', path: 'notes/chapter-01-summary.md', type: 'file' },
+      { name: 'chapter-02-summary.md', path: 'notes/chapter-02-summary.md', type: 'file' },
+      { name: 'continuity-state.json', path: 'notes/continuity-state.json', type: 'file' },
+    ]);
+
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const event = makeEvent([makeRecord(workItem)]);
+
+    await handler(event, {} as never, () => {});
+
+    // Should fetch well-known files (4) + chapter summaries (2, filtered from 3 in dir)
+    expect(mockGitHubMethods.getFileContent).toHaveBeenCalled();
+
+    // Verify well-known file fetches
+    const getFileContentCalls = mockGitHubMethods.getFileContent.mock.calls;
+    const fetchedPaths = getFileContentCalls.map(
+      (call: [{ owner: string; repo: string }, string, string]) => call[1],
+    );
+    expect(fetchedPaths).toContain('outline/character-bible.md');
+    expect(fetchedPaths).toContain('outline/world-bible.md');
+    expect(fetchedPaths).toContain('outline/master-outline.md');
+    expect(fetchedPaths).toContain('notes/continuity-state.json');
+    expect(fetchedPaths).toContain('notes/chapter-01-summary.md');
+    expect(fetchedPaths).toContain('notes/chapter-02-summary.md');
+  });
+
+  it('commits all reference files in a single commit', async () => {
+    mockProjectServiceMethods.get.mockResolvedValueOnce(seriesProject);
+    mockGitHubMethods.listDirectory.mockResolvedValueOnce([]);
+
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const event = makeEvent([makeRecord(workItem)]);
+
+    await handler(event, {} as never, () => {});
+
+    expect(mockGitHubMethods.commitFiles).toHaveBeenCalledOnce();
+    const [targetRepo, files, message] = mockGitHubMethods.commitFiles.mock.calls[0]!;
+    expect(targetRepo).toEqual({ owner: 'test-org', repo: 'the-dark-tower' });
+
+    // Files should include series-bible.md + well-known reference files
+    const filePaths = (files as Array<{ path: string }>).map((f) => f.path);
+    expect(filePaths).toContain('reference/series-bible.md');
+    expect(filePaths).toContain('reference/book-1/outline/character-bible.md');
+    expect(filePaths).toContain('reference/book-1/outline/world-bible.md');
+    expect(filePaths).toContain('reference/book-1/outline/master-outline.md');
+    expect(filePaths).toContain('reference/book-1/notes/continuity-state.json');
+
+    // Verify series bible content
+    const seriesBibleFile = (files as Array<{ path: string; content: string }>).find(
+      (f) => f.path === 'reference/series-bible.md',
+    );
+    expect(seriesBibleFile?.content).toBe('This is a duology about memory and identity.');
+
+    expect(message).toContain('series reference materials');
+  });
+
+  it('fetches from correct source repo (owner/repo format)', async () => {
+    mockProjectServiceMethods.get.mockResolvedValueOnce(seriesProject);
+    mockGitHubMethods.listDirectory.mockResolvedValueOnce([]);
+
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const event = makeEvent([makeRecord(workItem)]);
+
+    await handler(event, {} as never, () => {});
+
+    // Verify getFileContent was called with the correct source repo
+    const firstCall = mockGitHubMethods.getFileContent.mock.calls[0]!;
+    expect(firstCall[0]).toEqual({ owner: 'test-org', repo: 'book-one' });
+    expect(firstCall[2]).toBe('main');
+  });
+
+  it('gracefully handles missing reference files', async () => {
+    mockProjectServiceMethods.get.mockResolvedValueOnce(seriesProject);
+    // First two calls succeed, rest fail
+    mockGitHubMethods.getFileContent
+      .mockResolvedValueOnce({
+        path: 'outline/character-bible.md',
+        content: Buffer.from('characters').toString('base64'),
+        sha: 'abc',
+        encoding: 'base64',
+      })
+      .mockRejectedValueOnce(new Error('Not found'))
+      .mockRejectedValueOnce(new Error('Not found'))
+      .mockRejectedValueOnce(new Error('Not found'));
+    mockGitHubMethods.listDirectory.mockResolvedValueOnce([]);
+
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const event = makeEvent([makeRecord(workItem)]);
+
+    // Should not throw — missing files are skipped
+    const result = await handler(event, {} as never, () => {});
+    expect(result).toBeUndefined();
+
+    // Should still commit what was found
+    expect(mockGitHubMethods.commitFiles).toHaveBeenCalledOnce();
+    const [, files] = mockGitHubMethods.commitFiles.mock.calls[0]!;
+    const filePaths = (files as Array<{ path: string }>).map((f) => f.path);
+    expect(filePaths).toContain('reference/series-bible.md');
+    expect(filePaths).toContain('reference/book-1/outline/character-bible.md');
+    expect(filePaths).not.toContain('reference/book-1/outline/world-bible.md');
+  });
+
+  it('gracefully handles listDirectory failure', async () => {
+    mockProjectServiceMethods.get.mockResolvedValueOnce(seriesProject);
+    mockGitHubMethods.listDirectory.mockRejectedValueOnce(new Error('Not found'));
+
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const event = makeEvent([makeRecord(workItem)]);
+
+    // Should not throw — directory listing failure is non-fatal
+    const result = await handler(event, {} as never, () => {});
+    expect(result).toBeUndefined();
+    expect(mockGitHubMethods.commitFiles).toHaveBeenCalledOnce();
+  });
+
+  it('handles multiple previous books', async () => {
+    const multiBookProject = {
+      ...seriesProject,
+      config: {
+        ...seriesProject.config,
+        series: {
+          bookNumber: 3,
+          previousBooks: [
+            { repo: 'test-org/book-one' },
+            { repo: 'other-org/book-two' },
+          ],
+          seriesBible: 'A trilogy.',
+        },
+      },
+    };
+    mockProjectServiceMethods.get.mockResolvedValueOnce(multiBookProject);
+    mockGitHubMethods.listDirectory
+      .mockResolvedValueOnce([]) // book-one notes
+      .mockResolvedValueOnce([]); // book-two notes
+
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const event = makeEvent([makeRecord(workItem)]);
+
+    await handler(event, {} as never, () => {});
+
+    // Should fetch from both repos
+    const getFileContentCalls = mockGitHubMethods.getFileContent.mock.calls;
+    const sourceRepos = getFileContentCalls.map(
+      (call: [{ owner: string; repo: string }, string, string]) => `${call[0].owner}/${call[0].repo}`,
+    );
+    expect(sourceRepos).toContain('test-org/book-one');
+    expect(sourceRepos).toContain('other-org/book-two');
+
+    // commitFiles should have files for both books
+    const [, files] = mockGitHubMethods.commitFiles.mock.calls[0]!;
+    const filePaths = (files as Array<{ path: string }>).map((f) => f.path);
+    expect(filePaths.some((p: string) => p.startsWith('reference/book-1/'))).toBe(true);
+    expect(filePaths.some((p: string) => p.startsWith('reference/book-2/'))).toBe(true);
+
+    // Verify second repo uses other-org as owner
+    const book2Calls = getFileContentCalls.filter(
+      (call: [{ owner: string; repo: string }, string, string]) => call[0].owner === 'other-org',
+    );
+    expect(book2Calls.length).toBeGreaterThan(0);
   });
 });

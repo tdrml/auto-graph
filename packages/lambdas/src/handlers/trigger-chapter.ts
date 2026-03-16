@@ -92,6 +92,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
     continuityState,
     style: project.config.style,
     wordCountTarget,
+    seriesBookNumber: project.config.series?.bookNumber,
   });
 
   // Acquire repo lock — only one writer may push at a time

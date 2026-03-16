@@ -20,6 +20,21 @@ export const StyleSchema = z.object({
   }),
 });
 
+export const PreviousBookSchema = z.object({
+  repo: z.string().min(1, 'repo must not be empty (use "owner/repo" format)'),
+});
+
+export const SeriesConfigSchema = z.object({
+  bookNumber: z
+    .number()
+    .int('bookNumber must be an integer')
+    .min(2, 'bookNumber must be at least 2 (Book 1 has no series config)'),
+  previousBooks: z
+    .array(PreviousBookSchema)
+    .min(1, 'at least one previous book is required'),
+  seriesBible: z.string().min(1, 'seriesBible must not be empty'),
+});
+
 export const ProjectConfigSchema = z.object({
   projectId: z.string().min(1, 'projectId must not be empty'),
   projectType: z.nativeEnum(ProjectType, {
@@ -49,6 +64,7 @@ export const ProjectConfigSchema = z.object({
     .int('concurrencyLimit must be an integer')
     .positive('concurrencyLimit must be positive')
     .default(1),
+  series: SeriesConfigSchema.optional(),
 });
 
 export const EnvironmentConfigSchema = z.object({

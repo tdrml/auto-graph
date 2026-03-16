@@ -86,6 +86,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
     chapterNumber: node.chapterNumber,
     characterBible,
     existingContinuityState,
+    seriesBookNumber: project.config.series?.bookNumber,
   });
 
   const runId = ulid();

@@ -4,6 +4,7 @@ import {
   ProjectType,
   ProjectConfigSchema,
   EnvironmentConfigSchema,
+  SeriesConfigSchema,
   validateProjectConfig,
   loadEnvironmentConfig,
   WORD_COUNT_DEFAULTS,
@@ -338,5 +339,138 @@ describe('loadEnvironmentConfig', () => {
     }
     expect(caughtError).toBeDefined();
     expect(caughtError?.message).toMatch(/AWS_REGION/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// SeriesConfigSchema
+// ---------------------------------------------------------------------------
+
+describe('SeriesConfigSchema', () => {
+  const validSeriesConfig = {
+    bookNumber: 2,
+    previousBooks: [{ repo: 'tdrml/the-house-knows' }],
+    seriesBible: 'This is a duology about memory.',
+  };
+
+  it('accepts a valid series config', () => {
+    const result = SeriesConfigSchema.safeParse(validSeriesConfig);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.bookNumber).toBe(2);
+      expect(result.data.previousBooks).toHaveLength(1);
+      expect(result.data.previousBooks[0]!.repo).toBe('tdrml/the-house-knows');
+    }
+  });
+
+  it('accepts bookNumber of 3 or higher', () => {
+    const result = SeriesConfigSchema.safeParse({ ...validSeriesConfig, bookNumber: 5 });
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects bookNumber of 1 (standalone books have no series config)', () => {
+    const result = SeriesConfigSchema.safeParse({ ...validSeriesConfig, bookNumber: 1 });
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects bookNumber of 0', () => {
+    const result = SeriesConfigSchema.safeParse({ ...validSeriesConfig, bookNumber: 0 });
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects non-integer bookNumber', () => {
+    const result = SeriesConfigSchema.safeParse({ ...validSeriesConfig, bookNumber: 2.5 });
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects empty previousBooks array', () => {
+    const result = SeriesConfigSchema.safeParse({ ...validSeriesConfig, previousBooks: [] });
+    expect(result.success).toBe(false);
+  });
+
+  it('accepts multiple previous books', () => {
+    const result = SeriesConfigSchema.safeParse({
+      ...validSeriesConfig,
+      bookNumber: 3,
+      previousBooks: [
+        { repo: 'tdrml/book-one' },
+        { repo: 'tdrml/book-two' },
+      ],
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.previousBooks).toHaveLength(2);
+    }
+  });
+
+  it('rejects empty repo string', () => {
+    const result = SeriesConfigSchema.safeParse({
+      ...validSeriesConfig,
+      previousBooks: [{ repo: '' }],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects empty seriesBible', () => {
+    const result = SeriesConfigSchema.safeParse({ ...validSeriesConfig, seriesBible: '' });
+    expect(result.success).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// ProjectConfigSchema — series field
+// ---------------------------------------------------------------------------
+
+describe('ProjectConfigSchema — series field', () => {
+  const validSeriesConfig = {
+    bookNumber: 2,
+    previousBooks: [{ repo: 'tdrml/the-house-knows' }],
+    seriesBible: 'This is a duology about memory.',
+  };
+
+  it('accepts a project config without series (standalone book)', () => {
+    const result = ProjectConfigSchema.safeParse(validProjectConfig);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.series).toBeUndefined();
+    }
+  });
+
+  it('accepts a project config with valid series', () => {
+    const result = ProjectConfigSchema.safeParse({
+      ...validProjectConfig,
+      series: validSeriesConfig,
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.series?.bookNumber).toBe(2);
+      expect(result.data.series?.previousBooks).toHaveLength(1);
+    }
+  });
+
+  it('rejects a project config with invalid series', () => {
+    const result = ProjectConfigSchema.safeParse({
+      ...validProjectConfig,
+      series: { bookNumber: 1 },
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it('validates series config through validateProjectConfig', () => {
+    const result = validateProjectConfig({
+      ...validProjectConfig,
+      series: validSeriesConfig,
+    });
+    expect(result.series?.bookNumber).toBe(2);
+    expect(result.series?.seriesBible).toBe('This is a duology about memory.');
+  });
+
+  it('validateProjectConfig throws for invalid series config', () => {
+    expect(() =>
+      validateProjectConfig({
+        ...validProjectConfig,
+        series: { bookNumber: 0, previousBooks: [], seriesBible: '' },
+      }),
+    ).toThrow(ZodError);
   });
 });

@@ -45,6 +45,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
   const systemPrompt = buildAuditorPrompt({
     chapterCount,
     repoName: project.repoName,
+    seriesBookNumber: project.config.series?.bookNumber,
   });
 
   const runId = ulid();

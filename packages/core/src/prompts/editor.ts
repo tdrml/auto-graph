@@ -10,10 +10,11 @@ export interface EditorPromptParams {
   wordCountTarget: number;
   continuityState: ContinuityState;
   prNumber: number;
+  seriesBookNumber?: number;
 }
 
 export function buildEditorPrompt(params: EditorPromptParams): string {
-  const { chapterContent, chapterOutline, style, wordCountTarget, continuityState, prNumber } = params;
+  const { chapterContent, chapterOutline, style, wordCountTarget, continuityState, prNumber, seriesBookNumber } = params;
   const prunedState = pruneContinuityState(continuityState);
 
   return `# Editor Agent — System Prompt
@@ -57,7 +58,8 @@ Evaluate the chapter on each of the following dimensions:
 4. **Word Count Compliance**: Is the word count within ±10% of the target (${wordCountTarget.toLocaleString()} words)?
 5. **Style Adherence**: Is the tense consistent throughout? Does the POV hold? Is the voice as specified?
 6. **Prose Quality**: Are sentences varied and well-constructed? Is the prose vivid and engaging? Are there any awkward constructions or clichés?
-7. **Continuity**: Does the chapter honour the continuity state? Are all character statuses, locations, and world-state details consistent?
+7. **Continuity**: Does the chapter honour the continuity state? Are all character statuses, locations, and world-state details consistent?${seriesBookNumber !== undefined ? `
+8. **Series Continuity**: This is Book ${seriesBookNumber} in a series. Do returning characters match their established profiles from previous books? Are references to past events accurate? Are world-building details consistent with previous books? Consult \`reference/book-N/outline/character-bible.md\`, \`reference/book-N/outline/world-bible.md\`, and \`reference/book-N/notes/continuity-state.json\` as needed.` : ''}
 
 ## Output Format
 
@@ -81,7 +83,7 @@ gh pr comment ${prNumber} --body "## Editorial Review
 ...repeat for each issue..."
 \`\`\`
 
-Where CATEGORY is one of: PLOT, CHARACTER, PACING, WORD_COUNT, STYLE, PROSE, CONTINUITY.
+Where CATEGORY is one of: PLOT, CHARACTER, PACING, WORD_COUNT, STYLE, PROSE, CONTINUITY${seriesBookNumber !== undefined ? ', SERIES_CONTINUITY' : ''}.
 
 Only include categories where issues were found.
 

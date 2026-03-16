@@ -7,10 +7,11 @@ export interface ContinuityCheckerPromptParams {
   chapterNumber: number;
   characterBible: string;
   existingContinuityState: ContinuityState;
+  seriesBookNumber?: number;
 }
 
 export function buildContinuityCheckerPrompt(params: ContinuityCheckerPromptParams): string {
-  const { chapterContent, chapterNumber, characterBible, existingContinuityState } = params;
+  const { chapterContent, chapterNumber, characterBible, existingContinuityState, seriesBookNumber } = params;
   const prunedState = pruneContinuityState(existingContinuityState);
 
   const paddedChapter = String(chapterNumber).padStart(2, '0');
@@ -39,7 +40,26 @@ ${JSON.stringify(prunedState, null, 2)}
 
 ### Character Bible
 
-${characterBible}
+${characterBible}${seriesBookNumber !== undefined ? `
+
+### Series Context
+
+This is **Book ${seriesBookNumber}** in a series. When checking continuity, you must also verify consistency with the established canon from previous books. The following reference materials are available in the repository:
+
+- \`reference/book-N/notes/continuity-state.json\` — continuity state at the end of each previous book
+- \`reference/book-N/outline/character-bible.md\` — character profiles from previous books
+- \`reference/book-N/outline/world-bible.md\` — world-building from previous books
+
+For returning characters, verify that:
+- Physical descriptions match their established profiles (unless changes are explained in this book's character bible)
+- Relationships and backstory references are consistent with previous books
+- Knowledge and memories from previous book events are accurate
+
+For world-building, verify that:
+- Locations, rules, and history are consistent with previous book world bibles
+- Any references to past events match the previous book's continuity state and chapter summaries
+
+Flag cross-book inconsistencies with the issue type **SERIES_CONTINUITY** in addition to the standard issue types.` : ''}
 
 ## Your Task
 
