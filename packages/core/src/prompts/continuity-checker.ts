@@ -7,7 +7,7 @@ export interface ContinuityCheckerPromptParams {
   chapterNumber: number;
   characterBible: string;
   existingContinuityState: ContinuityState;
-  seriesBookNumber?: number;
+  seriesBookNumber?: number | undefined;
 }
 
 export function buildContinuityCheckerPrompt(params: ContinuityCheckerPromptParams): string {

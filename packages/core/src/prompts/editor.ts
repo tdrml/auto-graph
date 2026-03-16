@@ -10,7 +10,7 @@ export interface EditorPromptParams {
   wordCountTarget: number;
   continuityState: ContinuityState;
   prNumber: number;
-  seriesBookNumber?: number;
+  seriesBookNumber?: number | undefined;
 }
 
 export function buildEditorPrompt(params: EditorPromptParams): string {

@@ -10,7 +10,7 @@ export interface OutlinerPromptParams {
   targetWordCount: number;
   chapterCount: number;
   style: Style;
-  series?: SeriesConfig;
+  series?: SeriesConfig | undefined;
 }
 
 function buildSeriesSection(series: SeriesConfig): string {

@@ -3,7 +3,7 @@ import { buildSharedPreamble } from './shared.js';
 export interface AuditorPromptParams {
   chapterCount: number;
   repoName: string;
-  seriesBookNumber?: number;
+  seriesBookNumber?: number | undefined;
 }
 
 export function buildAuditorPrompt(params: AuditorPromptParams): string {

@@ -386,9 +386,7 @@ describe('BOOTSTRAP_REPO — series support', () => {
 
     // Verify well-known file fetches
     const getFileContentCalls = mockGitHubMethods.getFileContent.mock.calls;
-    const fetchedPaths = getFileContentCalls.map(
-      (call: [{ owner: string; repo: string }, string, string]) => call[1],
-    );
+    const fetchedPaths = getFileContentCalls.map((call) => call[1]);
     expect(fetchedPaths).toContain('outline/character-bible.md');
     expect(fetchedPaths).toContain('outline/world-bible.md');
     expect(fetchedPaths).toContain('outline/master-outline.md');
@@ -514,7 +512,7 @@ describe('BOOTSTRAP_REPO — series support', () => {
     // Should fetch from both repos
     const getFileContentCalls = mockGitHubMethods.getFileContent.mock.calls;
     const sourceRepos = getFileContentCalls.map(
-      (call: [{ owner: string; repo: string }, string, string]) => `${call[0].owner}/${call[0].repo}`,
+      (call) => `${call[0].owner}/${call[0].repo}`,
     );
     expect(sourceRepos).toContain('test-org/book-one');
     expect(sourceRepos).toContain('other-org/book-two');
@@ -527,7 +525,7 @@ describe('BOOTSTRAP_REPO — series support', () => {
 
     // Verify second repo uses other-org as owner
     const book2Calls = getFileContentCalls.filter(
-      (call: [{ owner: string; repo: string }, string, string]) => call[0].owner === 'other-org',
+      (call) => call[0].owner === 'other-org',
     );
     expect(book2Calls.length).toBeGreaterThan(0);
   });
