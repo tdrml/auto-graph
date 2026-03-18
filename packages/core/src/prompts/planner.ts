@@ -77,10 +77,10 @@ Chapters with no unresolved dependencies can be written in parallel. Group them 
 
 ### Dependency Rules
 
-- A chapter depends on all earlier chapters that contain events, characters, or information it must reference for continuity.
+- **Every chapter after Chapter 1 must depend on the immediately preceding chapter** (e.g., Chapter 5 depends on at least Chapter 4). This ensures chapters are written in reading order and maintains narrative flow.
+- Beyond the preceding-chapter dependency, a chapter also depends on all earlier chapters that contain events, characters, or information it must reference for continuity.
 - For a linear narrative, Chapter N depends on chapters 1 through N−1.
-- For a story with parallel storylines, chapters in separate storylines may have fewer dependencies.
-- Use your judgment based on the master outline to identify the minimal necessary dependencies.
+- For a story with parallel storylines, chapters in separate storylines still require the preceding-chapter dependency. Add additional dependencies for any earlier chapter whose events, characters, or world-state changes are referenced.
 - Batch assignments must respect all dependency constraints (no chapter may be in the same batch as one of its dependencies).
 
 ## Completion

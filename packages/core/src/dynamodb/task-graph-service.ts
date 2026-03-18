@@ -113,10 +113,12 @@ export class TaskGraphService {
       graph.nodes.filter((n) => n.status === 'MERGED').map((n) => n.nodeId),
     );
 
-    return graph.nodes.filter(
-      (n) =>
-        n.status === 'PENDING' && n.dependencies.every((dep) => mergedIds.has(dep)),
-    );
+    return graph.nodes
+      .filter(
+        (n) =>
+          n.status === 'PENDING' && n.dependencies.every((dep) => mergedIds.has(dep)),
+      )
+      .sort((a, b) => a.chapterNumber - b.chapterNumber);
   }
 
   private async _getByVersion(
