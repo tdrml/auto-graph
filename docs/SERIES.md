@@ -1,0 +1,134 @@
+# Series & Sequel Guide
+
+Create Book 2+ in a series so the pipeline carries forward characters, world-building, and plot continuity from previous books.
+
+## How It Works
+
+When the kickoff YAML includes a `series` block, the pipeline:
+
+1. **Bootstrap** — fetches reference materials from each previous book's GitHub repo and commits them to the new book's repo under `reference/`.
+2. **Outline** — the outliner reads all previous book materials before generating the new outline. Characters are tagged `[RETURNING]` or `[NEW]`, and world/plot continuity is enforced.
+3. **Write** — the writer has access to series reference materials and is instructed to honour returning characters' established voice and mannerisms.
+4. **Edit** — the editor checks series continuity as an additional review criterion.
+5. **Continuity check** — the continuity checker verifies cross-book consistency (character descriptions, backstory references, world-building details).
+6. **Final audit** — the auditor flags `SERIES_INCONSISTENCY` issues across the full manuscript.
+
+Standalone books (no `series` field) work exactly as before — the feature is fully backward-compatible.
+
+## Kickoff YAML
+
+Add an optional `series` block to the standard kickoff YAML:
+
+```yaml
+title: "The Echo Remembers"
+premise: |
+  Six months after the events of The House Knows, the protagonist returns
+  to investigate the origins of the house's supernatural presence.
+genre: "gothic horror"
+projectType: NOVEL
+targetWordCount: 85000
+chapterCount: 28
+style:
+  voice: "atmospheric literary fiction"
+  tense: past
+  pov: third-limited
+maxRevisionRounds: 5
+concurrencyLimit: 2
+
+series:
+  bookNumber: 2
+  previousBooks:
+    - repo: "tdrml/the-house-knows"
+  seriesBible: |
+    A duology exploring themes of memory, identity, and place.
+
+    Book 1 (The House Knows) established:
+    - The sentient Victorian house at 14 Harrow Lane
+    - Protagonist Clara Voss, reluctant medium
+    - The Warden entity bound to the house since 1887
+    - Unresolved: the source of the binding ritual
+
+    Book 2 (The Echo Remembers) focuses on:
+    - Clara's investigation into the original 1887 binding
+    - New character: archivist who holds the family records
+    - Consequences of Clara's choices in Book 1
+    - Resolution of the Warden's origin
+```
+
+### Series Fields
+
+| Field | Required | Description |
+|---|---|---|
+| `bookNumber` | Yes | Integer >= 2. Book 1 is standalone (no series config). |
+| `previousBooks` | Yes | Array of `{ repo }` objects. One entry per previous book, in order. Repos use `"owner/repo"` format (e.g. `"tdrml/the-house-knows"`). |
+| `seriesBible` | Yes | Free-text overview of the series: themes, key characters, unresolved threads, and what this book should focus on. This is your primary steering mechanism for continuity. |
+
+### Trilogy Example
+
+For Book 3, list both previous books in order:
+
+```yaml
+series:
+  bookNumber: 3
+  previousBooks:
+    - repo: "tdrml/the-house-knows"       # Book 1
+    - repo: "tdrml/the-echo-remembers"    # Book 2
+  seriesBible: |
+    A trilogy about memory and identity centered on 14 Harrow Lane.
+    Book 3 brings the final confrontation with the Warden.
+    ...
+```
+
+## What Gets Pulled from Previous Books
+
+The `bootstrap-repo` handler fetches these files from each previous book's `main` branch:
+
+| File | Purpose |
+|---|---|
+| `outline/character-bible.md` | Character profiles, arcs, physical descriptions |
+| `outline/world-bible.md` | World-building rules, locations, systems |
+| `outline/master-outline.md` | Plot structure and chapter breakdown |
+| `notes/continuity-state.json` | Structured state: character positions, timeline, active plot threads, established facts |
+| `notes/chapter-NN-summary.md` | Per-chapter summaries (all of them) |
+
+These are committed to the new book's repo as:
+
+```
+reference/
+├── series-bible.md                 # Your seriesBible text
+├── book-1/
+│   ├── outline/
+│   │   ├── character-bible.md
+│   │   ├── world-bible.md
+│   │   └── master-outline.md
+│   └── notes/
+│       ├── continuity-state.json
+│       ├── chapter-01-summary.md
+│       ├── chapter-02-summary.md
+│       └── ...
+├── book-2/                         # Only present for Book 3+
+│   └── ...
+```
+
+Missing files are skipped with a warning — the pipeline does not fail if a previous book is missing some reference docs.
+
+## Prerequisites
+
+Before kicking off Book 2+, make sure the previous book's repo has:
+
+1. **Completed the pipeline** — all chapters merged to `main`.
+2. **Outline documents** — `outline/character-bible.md`, `outline/world-bible.md`, and `outline/master-outline.md` on `main`.
+3. **Chapter summaries** — `notes/chapter-NN-summary.md` files on `main` (generated automatically by the continuity checker).
+4. **Continuity state** — `notes/continuity-state.json` on `main` (generated automatically).
+
+If the previous book was generated by auto-graph, all of these exist automatically. If you're referencing a manually created book, you'll need to add these files yourself.
+
+## Tips for Good Series Bibles
+
+The series bible is the most important input you control. It's read by every agent in the pipeline.
+
+- **State what happened** — summarize key events, don't assume the agents "remember" Book 1.
+- **Name unresolved threads** — explicitly list what Book 2 should pick up.
+- **Describe character arcs** — where did characters end up? What's their emotional state going into the next book?
+- **Set the scope** — what's new in this book vs. what carries over?
+- **Flag tone shifts** — if this book is darker/lighter/different genre than the previous one, say so.
