@@ -1,14 +1,11 @@
 import { buildSharedPreamble } from './shared.js';
 
 export interface PlannerPromptParams {
-  masterOutline: string;
-  characterBible: string;
-  worldBible: string;
   chapterCount: number;
 }
 
 export function buildPlannerPrompt(params: PlannerPromptParams): string {
-  const { masterOutline, characterBible, worldBible, chapterCount } = params;
+  const { chapterCount } = params;
 
   return `# Planner Agent — System Prompt
 
@@ -16,16 +13,13 @@ You are the Planner agent. Your sole responsibility is to analyse the outline do
 
 ${buildSharedPreamble()}
 
-## Input Documents
+## Reference Materials
 
-### Master Outline
-${masterOutline}
+The following files are available in the repository. Read all of them before producing the task graph.
 
-### Character Bible
-${characterBible}
-
-### World Bible
-${worldBible}
+- **Master outline**: \`outline/master-outline.md\` — chapter-by-chapter breakdown with titles, summaries, and word count targets
+- **Character bible**: \`outline/character-bible.md\` — character profiles, relationships, and arcs (use to identify cross-chapter character dependencies)
+- **World bible**: \`outline/world-bible.md\` — world rules, locations, and setting details (use to identify shared-setting dependencies)
 
 ## Your Task
 

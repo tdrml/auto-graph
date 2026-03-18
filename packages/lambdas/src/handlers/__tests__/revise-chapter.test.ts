@@ -92,10 +92,6 @@ const validTaskGraph = {
   createdAt: '2024-01-01T00:00:00.000Z',
 };
 
-function makeFileContent(content: string) {
-  return { content: Buffer.from(content).toString('base64') };
-}
-
 function makeRecord(body: unknown, messageId = 'msg-1'): SQSRecord {
   return {
     messageId,
@@ -137,7 +133,6 @@ let mockRepoLockServiceMethods: {
   acquire: ReturnType<typeof vi.fn>;
 };
 let mockGitHubClientMethods: {
-  getFileContent: ReturnType<typeof vi.fn>;
   addPRComment: ReturnType<typeof vi.fn>;
 };
 
@@ -176,9 +171,6 @@ beforeEach(() => {
   vi.mocked(RepoLockService).mockImplementation(() => mockRepoLockServiceMethods as never);
 
   mockGitHubClientMethods = {
-    getFileContent: vi.fn()
-      .mockResolvedValueOnce(makeFileContent('# Chapter 1 Prose'))
-      .mockResolvedValueOnce(makeFileContent('# Master Outline')),
     addPRComment: vi.fn().mockResolvedValue(undefined),
   };
   vi.mocked(createGitHubClient).mockReturnValue(mockGitHubClientMethods as never);
@@ -216,30 +208,12 @@ describe('REVISE_CHAPTER — normal revision', () => {
     expect(mockTaskGraphServiceMethods.getLatest).toHaveBeenCalledWith('proj-123');
   });
 
-  it('fetches chapter content from PR branch and outline from main', async () => {
-    const event = makeEvent([makeRecord(workItem)]);
-    await handler(event, {} as never, () => {});
-
-    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
-      { owner: 'test-org', repo: 'the-dark-tower' },
-      'manuscript/chapter-01.md',
-      'chapter-01',
-    );
-    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
-      { owner: 'test-org', repo: 'the-dark-tower' },
-      'outline/master-outline.md',
-      'main',
-    );
-  });
-
-  it('builds the reviser prompt with decoded file content and review comments', async () => {
+  it('builds the reviser prompt with review comments and project config', async () => {
     const event = makeEvent([makeRecord(workItem)]);
     await handler(event, {} as never, () => {});
 
     expect(vi.mocked(buildReviserPrompt)).toHaveBeenCalledOnce();
     const [params] = vi.mocked(buildReviserPrompt).mock.calls[0]!;
-    expect(params.chapterContent).toBe('# Chapter 1 Prose');
-    expect(params.chapterOutline).toBe('# Master Outline');
     expect(params.reviewComments).toBe('Needs more detail in the opening scene.');
     expect(params.wordCountTarget).toBe(30000); // 90000 / 3
     expect(params.style).toEqual(validProject.config.style);
@@ -439,10 +413,6 @@ describe('REVISE_CHAPTER — max-rounds escalation', () => {
       ...escalationWorkItem,
       revisionRound: 5, // equals maxRevisionRounds — should NOT escalate
     };
-    mockGitHubClientMethods.getFileContent
-      .mockReset()
-      .mockResolvedValueOnce(makeFileContent('# Chapter 1 Prose'))
-      .mockResolvedValueOnce(makeFileContent('# Master Outline'));
 
     const event = makeEvent([makeRecord(boundaryWorkItem)]);
     await handler(event, {} as never, () => {});
@@ -563,16 +533,6 @@ describe('REVISE_CHAPTER — error handling', () => {
     const result = await handler(event, {} as never, () => {});
 
     expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-no-node' }] });
-  });
-
-  it('returns batch failure when GitHub getFileContent fails', async () => {
-    mockGitHubClientMethods.getFileContent.mockReset().mockRejectedValueOnce(new Error('GitHub error'));
-
-    const event = makeEvent([makeRecord(workItem, 'msg-gh-fail')]);
-    const result = await handler(event, {} as never, () => {});
-
-    expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-gh-fail' }] });
-    expect(vi.mocked(launchECSTask)).not.toHaveBeenCalled();
   });
 
   it('returns batch failure when ECS task launch fails', async () => {

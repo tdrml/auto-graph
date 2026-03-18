@@ -162,9 +162,7 @@ beforeEach(() => {
   vi.mocked(TaskOutputService).mockImplementation(() => mockTaskOutputServiceMethods as never);
 
   mockGitHubClientMethods = {
-    getFileContent: vi.fn()
-      .mockResolvedValueOnce(makeFileContent('# Chapter 1 Prose'))
-      .mockResolvedValueOnce(makeFileContent('# Master Outline')),
+    getFileContent: vi.fn(),
   };
   vi.mocked(createGitHubClient).mockReturnValue(mockGitHubClientMethods as never);
 
@@ -198,25 +196,7 @@ describe('REVIEW_CHAPTER — happy path', () => {
     expect(mockTaskGraphServiceMethods.getLatest).toHaveBeenCalledWith('proj-123');
   });
 
-  it('fetches chapter content from PR branch and outline from main', async () => {
-    const workItem = { type: 'REVIEW_CHAPTER' as const, projectId: 'proj-123', nodeId: 'node-1', prNumber: 42 };
-    const event = makeEvent([makeRecord(workItem)]);
-
-    await handler(event, {} as never, () => {});
-
-    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
-      { owner: 'test-org', repo: 'the-dark-tower' },
-      'manuscript/chapter-01.md',
-      'chapter-01',
-    );
-    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
-      { owner: 'test-org', repo: 'the-dark-tower' },
-      'outline/master-outline.md',
-      'main',
-    );
-  });
-
-  it('builds the editor prompt with decoded file content', async () => {
+  it('builds the editor prompt with chapter number and project config', async () => {
     const workItem = { type: 'REVIEW_CHAPTER' as const, projectId: 'proj-123', nodeId: 'node-1', prNumber: 42 };
     const event = makeEvent([makeRecord(workItem)]);
 
@@ -224,14 +204,13 @@ describe('REVIEW_CHAPTER — happy path', () => {
 
     expect(vi.mocked(buildEditorPrompt)).toHaveBeenCalledOnce();
     const [params] = vi.mocked(buildEditorPrompt).mock.calls[0]!;
-    expect(params.chapterContent).toBe('# Chapter 1 Prose');
-    expect(params.chapterOutline).toBe('# Master Outline');
+    expect(params.chapterNumber).toBe(1);
     expect(params.wordCountTarget).toBe(30000); // 90000 / 3
     expect(params.style).toEqual(validProject.config.style);
     expect(params.prNumber).toBe(42);
   });
 
-  it('uses empty continuity state for first chapter', async () => {
+  it('uses empty continuity state for first chapter and skips GitHub fetch', async () => {
     const workItem = { type: 'REVIEW_CHAPTER' as const, projectId: 'proj-123', nodeId: 'node-1', prNumber: 42 };
     const event = makeEvent([makeRecord(workItem)]);
 
@@ -244,6 +223,7 @@ describe('REVIEW_CHAPTER — happy path', () => {
       plotThreads: [],
       worldState: {},
     });
+    expect(mockGitHubClientMethods.getFileContent).not.toHaveBeenCalled();
   });
 
   it('loads continuity state from repo file notes/continuity-state.json', async () => {
@@ -279,8 +259,6 @@ describe('REVIEW_CHAPTER — happy path', () => {
 
     mockGitHubClientMethods.getFileContent
       .mockReset()
-      .mockResolvedValueOnce(makeFileContent('# Chapter 2 Prose'))
-      .mockResolvedValueOnce(makeFileContent('# Master Outline'))
       .mockResolvedValueOnce(makeFileContent(continuityStateJson));
 
     const workItem = { type: 'REVIEW_CHAPTER' as const, projectId: 'proj-123', nodeId: 'node-2', prNumber: 55 };
@@ -288,7 +266,8 @@ describe('REVIEW_CHAPTER — happy path', () => {
 
     await handler(event, {} as never, () => {});
 
-    // Verify getFileContent was called for notes/continuity-state.json
+    // Verify getFileContent was called only for notes/continuity-state.json
+    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledOnce();
     expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
       { owner: 'test-org', repo: 'the-dark-tower' },
       'notes/continuity-state.json',
@@ -326,8 +305,6 @@ describe('REVIEW_CHAPTER — happy path', () => {
 
     mockGitHubClientMethods.getFileContent
       .mockReset()
-      .mockResolvedValueOnce(makeFileContent('# Chapter 2 Prose'))
-      .mockResolvedValueOnce(makeFileContent('# Master Outline'))
       .mockRejectedValueOnce(new Error('Not Found')); // notes/continuity-state.json fails
 
     const workItem = { type: 'REVIEW_CHAPTER' as const, projectId: 'proj-123', nodeId: 'node-2', prNumber: 55 };
@@ -506,18 +483,6 @@ describe('REVIEW_CHAPTER — error handling', () => {
     const result = await handler(event, {} as never, () => {});
 
     expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-no-node' }] });
-  });
-
-  it('returns batch failure when GitHub getFileContent fails', async () => {
-    mockGitHubClientMethods.getFileContent.mockReset().mockRejectedValueOnce(new Error('GitHub error'));
-
-    const workItem = { type: 'REVIEW_CHAPTER' as const, projectId: 'proj-123', nodeId: 'node-1', prNumber: 42 };
-    const event = makeEvent([makeRecord(workItem, 'msg-gh-fail')]);
-
-    const result = await handler(event, {} as never, () => {});
-
-    expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-gh-fail' }] });
-    expect(vi.mocked(launchECSTask)).not.toHaveBeenCalled();
   });
 
   it('returns batch failure when ECS task launch fails', async () => {

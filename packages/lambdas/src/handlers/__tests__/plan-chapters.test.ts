@@ -9,7 +9,6 @@ vi.mock('@auto-graph/core', async (importOriginal) => {
     ProjectService: vi.fn(),
     AgentRunService: vi.fn(),
     TaskOutputService: vi.fn(),
-    createGitHubClient: vi.fn(),
     buildPlannerPrompt: vi.fn().mockReturnValue('mock planner system prompt'),
     enqueue: vi.fn().mockResolvedValue(undefined),
   };
@@ -27,7 +26,6 @@ import {
   ProjectService,
   AgentRunService,
   TaskOutputService,
-  createGitHubClient,
   buildPlannerPrompt,
   enqueue,
   ProjectType,
@@ -70,27 +68,6 @@ const validProject = {
   },
 };
 
-const mockOutlineFiles = {
-  masterOutline: {
-    path: 'outline/master-outline.md',
-    content: Buffer.from('# Master Outline\nChapter 1...').toString('base64'),
-    sha: 'sha1',
-    encoding: 'base64',
-  },
-  characterBible: {
-    path: 'outline/character-bible.md',
-    content: Buffer.from('# Characters\nRoland Deschain...').toString('base64'),
-    sha: 'sha2',
-    encoding: 'base64',
-  },
-  worldBible: {
-    path: 'outline/world-bible.md',
-    content: Buffer.from('# World\nMid-World...').toString('base64'),
-    sha: 'sha3',
-    encoding: 'base64',
-  },
-};
-
 function makeRecord(body: unknown, messageId = 'msg-1'): SQSRecord {
   return {
     messageId,
@@ -124,9 +101,6 @@ let mockAgentRunServiceMethods: {
 let mockTaskOutputServiceMethods: {
   save: ReturnType<typeof vi.fn>;
 };
-let mockGitHubClientMethods: {
-  getFileContent: ReturnType<typeof vi.fn>;
-};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -151,15 +125,6 @@ beforeEach(() => {
   };
   vi.mocked(TaskOutputService).mockImplementation(() => mockTaskOutputServiceMethods as never);
 
-  mockGitHubClientMethods = {
-    getFileContent: vi
-      .fn()
-      .mockResolvedValueOnce(mockOutlineFiles.masterOutline)
-      .mockResolvedValueOnce(mockOutlineFiles.characterBible)
-      .mockResolvedValueOnce(mockOutlineFiles.worldBible),
-  };
-  vi.mocked(createGitHubClient).mockReturnValue(mockGitHubClientMethods as never);
-
   vi.mocked(buildPlannerPrompt).mockReturnValue('mock planner system prompt');
   vi.mocked(launchECSTask).mockResolvedValue('arn:aws:ecs:us-east-1:123:task/test/abc123');
   vi.mocked(enqueue).mockResolvedValue(undefined);
@@ -180,31 +145,7 @@ describe('PLAN_CHAPTERS — happy path', () => {
     expect(mockProjectServiceMethods.get).toHaveBeenCalledWith('proj-123');
   });
 
-  it('fetches all three outline documents from GitHub', async () => {
-    const workItem = { type: 'PLAN_CHAPTERS' as const, projectId: 'proj-123' };
-    const event = makeEvent([makeRecord(workItem)]);
-
-    await handler(event, {} as never, () => {});
-
-    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledTimes(3);
-    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
-      { owner: 'test-org', repo: 'the-dark-tower' },
-      'outline/master-outline.md',
-      'main',
-    );
-    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
-      { owner: 'test-org', repo: 'the-dark-tower' },
-      'outline/character-bible.md',
-      'main',
-    );
-    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
-      { owner: 'test-org', repo: 'the-dark-tower' },
-      'outline/world-bible.md',
-      'main',
-    );
-  });
-
-  it('builds the planner prompt with decoded outline content', async () => {
+  it('builds the planner prompt with the chapter count from the project config', async () => {
     const workItem = { type: 'PLAN_CHAPTERS' as const, projectId: 'proj-123' };
     const event = makeEvent([makeRecord(workItem)]);
 
@@ -212,9 +153,6 @@ describe('PLAN_CHAPTERS — happy path', () => {
 
     expect(vi.mocked(buildPlannerPrompt)).toHaveBeenCalledOnce();
     const [params] = vi.mocked(buildPlannerPrompt).mock.calls[0]!;
-    expect(params.masterOutline).toBe('# Master Outline\nChapter 1...');
-    expect(params.characterBible).toBe('# Characters\nRoland Deschain...');
-    expect(params.worldBible).toBe('# World\nMid-World...');
     expect(params.chapterCount).toBe(25);
   });
 
@@ -360,18 +298,6 @@ describe('error handling', () => {
     const result = await handler(event, {} as never, () => {});
 
     expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-ddb-fail' }] });
-  });
-
-  it('returns batch failure when GitHub file fetch fails', async () => {
-    mockGitHubClientMethods.getFileContent.mockReset().mockRejectedValueOnce(new Error('GitHub error'));
-
-    const workItem = { type: 'PLAN_CHAPTERS' as const, projectId: 'proj-123' };
-    const event = makeEvent([makeRecord(workItem, 'msg-github-fail')]);
-
-    const result = await handler(event, {} as never, () => {});
-
-    expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-github-fail' }] });
-    expect(vi.mocked(launchECSTask)).not.toHaveBeenCalled();
   });
 
   it('returns batch failure when ECS task launch fails', async () => {

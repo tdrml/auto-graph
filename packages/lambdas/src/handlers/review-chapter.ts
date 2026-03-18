@@ -54,24 +54,15 @@ export const handler = withSQSHandler(async (workItem, context) => {
     throw new Error(`Node not found: ${nodeId}`);
   }
 
-  const github = createGitHubClient(config.GITHUB_TOKEN, logger);
-  const repo = { owner: config.GITHUB_ORG, repo: project.repoName };
-
   const paddedChapter = String(node.chapterNumber).padStart(2, '0');
   const branchName = `chapter-${paddedChapter}`;
-
-  const [chapterFile, masterOutlineFile] = await Promise.all([
-    github.getFileContent(repo, `manuscript/chapter-${paddedChapter}.md`, branchName),
-    github.getFileContent(repo, 'outline/master-outline.md', 'main'),
-  ]);
-
-  const chapterContent = Buffer.from(chapterFile.content, 'base64').toString('utf-8');
-  const chapterOutline = Buffer.from(masterOutlineFile.content, 'base64').toString('utf-8');
 
   // Load continuity state from repo (written by continuity-checker after each merge)
   let continuityState: ContinuityState = EMPTY_CONTINUITY_STATE;
   if (node.chapterNumber > 1) {
     try {
+      const github = createGitHubClient(config.GITHUB_TOKEN, logger);
+      const repo = { owner: config.GITHUB_ORG, repo: project.repoName };
       const stateFile = await github.getFileContent(repo, 'notes/continuity-state.json', 'main');
       const stateContent = Buffer.from(stateFile.content, 'base64').toString('utf-8');
       continuityState = JSON.parse(stateContent) as ContinuityState;
@@ -85,8 +76,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
   );
 
   const systemPrompt = buildEditorPrompt({
-    chapterContent,
-    chapterOutline,
+    chapterNumber: node.chapterNumber,
     style: project.config.style,
     wordCountTarget,
     continuityState,

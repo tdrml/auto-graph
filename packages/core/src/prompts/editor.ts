@@ -4,8 +4,7 @@ import { pruneContinuityState } from '../writing/continuity.js';
 import { buildSharedPreamble } from './shared.js';
 
 export interface EditorPromptParams {
-  chapterContent: string;
-  chapterOutline: string;
+  chapterNumber: number;
   style: Style;
   wordCountTarget: number;
   continuityState: ContinuityState;
@@ -14,8 +13,9 @@ export interface EditorPromptParams {
 }
 
 export function buildEditorPrompt(params: EditorPromptParams): string {
-  const { chapterContent, chapterOutline, style, wordCountTarget, continuityState, prNumber, seriesBookNumber } = params;
+  const { chapterNumber, style, wordCountTarget, continuityState, prNumber, seriesBookNumber } = params;
   const prunedState = pruneContinuityState(continuityState);
+  const paddedChapter = String(chapterNumber).padStart(2, '0');
 
   return `# Editor Agent — System Prompt
 
@@ -32,21 +32,20 @@ ${buildSharedPreamble()}
 - **POV**: ${style.pov}
 - **Word Count Target**: ${wordCountTarget.toLocaleString()} words (acceptable range: ±10%)
 
-### Chapter Outline
-
-${chapterOutline}
-
 ### Continuity State
 
 \`\`\`json
 ${JSON.stringify(prunedState, null, 2)}
 \`\`\`
 
-### Chapter Content to Review
+## Reference Materials
 
-\`\`\`markdown
-${chapterContent}
-\`\`\`
+The following files are available in the repository. Read them before beginning your review.
+
+- **Chapter to review**: \`manuscript/chapter-${paddedChapter}.md\` — the draft you are reviewing
+- **Master outline**: \`outline/master-outline.md\` — the authoritative chapter-by-chapter outline (use to check plot consistency)
+- **Character bible**: \`outline/character-bible.md\` — character profiles, relationships, and arcs (use to check character voice and consistency)
+- **World bible**: \`outline/world-bible.md\` — world rules, locations, and setting details (use to check world-state consistency)
 
 ## Review Criteria
 

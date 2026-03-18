@@ -4,7 +4,6 @@ import {
   ProjectService,
   AgentRunService,
   TaskOutputService,
-  createGitHubClient,
   buildPlannerPrompt,
   enqueue,
 } from '@auto-graph/core';
@@ -34,23 +33,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
     throw new Error(`Project not found: ${projectId}`);
   }
 
-  const github = createGitHubClient(config.GITHUB_TOKEN, logger);
-  const repo = { owner: config.GITHUB_ORG, repo: project.repoName };
-
-  const [masterOutlineFile, characterBibleFile, worldBibleFile] = await Promise.all([
-    github.getFileContent(repo, 'outline/master-outline.md', 'main'),
-    github.getFileContent(repo, 'outline/character-bible.md', 'main'),
-    github.getFileContent(repo, 'outline/world-bible.md', 'main'),
-  ]);
-
-  const masterOutline = Buffer.from(masterOutlineFile.content, 'base64').toString('utf-8');
-  const characterBible = Buffer.from(characterBibleFile.content, 'base64').toString('utf-8');
-  const worldBible = Buffer.from(worldBibleFile.content, 'base64').toString('utf-8');
-
   const systemPrompt = buildPlannerPrompt({
-    masterOutline,
-    characterBible,
-    worldBible,
     chapterCount: project.config.chapterCount,
   });
 

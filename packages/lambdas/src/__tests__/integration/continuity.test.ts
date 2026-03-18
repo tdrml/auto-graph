@@ -281,10 +281,10 @@ describe('Continuity state propagation', () => {
     expect(pendingQueue).toHaveLength(1);
     expect((pendingQueue[0] as { type: string }).type).toBe('RECONCILE');
 
-    // Verify that getFileContent was called for chapter 2 content
+    // Verify that getFileContent was called for continuity state (chapter > 1)
     const fileContentCalls = mockGitHub.getFileContent.mock.calls;
-    const chapterFileCalls = fileContentCalls.filter(([, path]) => path === 'manuscript/chapter-02.md');
-    expect(chapterFileCalls).toHaveLength(1);
+    const stateCalls = fileContentCalls.filter(([, path]) => path === 'notes/continuity-state.json');
+    expect(stateCalls).toHaveLength(1);
   });
 
   it('enqueues TRIGGER_NEXT_CHAPTER after continuity-checker completes', async () => {

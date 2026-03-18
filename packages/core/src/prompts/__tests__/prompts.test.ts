@@ -177,9 +177,6 @@ describe('buildOutlinerPrompt', () => {
 
 describe('buildPlannerPrompt', () => {
   const params: Parameters<typeof buildPlannerPrompt>[0] = {
-    masterOutline: '# Master Outline\n\nChapter 1: The Beginning\nChapter 2: The Middle',
-    characterBible: '# Characters\n\nAlice — protagonist',
-    worldBible: '# World\n\nA vast desert with hidden ruins.',
     chapterCount: 10,
   };
 
@@ -211,19 +208,19 @@ describe('buildPlannerPrompt', () => {
     expect(result).toContain('parallel');
   });
 
-  it('embeds the master outline', () => {
+  it('references the master outline file', () => {
     const result = buildPlannerPrompt(params);
-    expect(result).toContain('Chapter 1: The Beginning');
+    expect(result).toContain('outline/master-outline.md');
   });
 
-  it('embeds the character bible', () => {
+  it('references the character bible file', () => {
     const result = buildPlannerPrompt(params);
-    expect(result).toContain('Alice — protagonist');
+    expect(result).toContain('outline/character-bible.md');
   });
 
-  it('embeds the world bible', () => {
+  it('references the world bible file', () => {
     const result = buildPlannerPrompt(params);
-    expect(result).toContain('A vast desert with hidden ruins.');
+    expect(result).toContain('outline/world-bible.md');
   });
 
   it('includes shared guard rails', () => {
@@ -339,8 +336,7 @@ describe('buildWriterPrompt', () => {
 
 describe('buildEditorPrompt', () => {
   const params: Parameters<typeof buildEditorPrompt>[0] = {
-    chapterContent: '# Chapter 5: The Descent\n\nAlice stepped into the darkness.',
-    chapterOutline: '## Chapter 5\n\nAlice descends into the city.',
+    chapterNumber: 5,
     style: testStyle,
     wordCountTarget: 4000,
     continuityState: baseContinuityState,
@@ -364,14 +360,24 @@ describe('buildEditorPrompt', () => {
     expect(result).toContain('third-limited');
   });
 
-  it('includes the chapter content', () => {
+  it('references the chapter file to review', () => {
     const result = buildEditorPrompt(params);
-    expect(result).toContain('Alice stepped into the darkness.');
+    expect(result).toContain('manuscript/chapter-05.md');
   });
 
-  it('includes the chapter outline', () => {
+  it('references the master outline file', () => {
     const result = buildEditorPrompt(params);
-    expect(result).toContain('Alice descends into the city.');
+    expect(result).toContain('outline/master-outline.md');
+  });
+
+  it('references the character bible file', () => {
+    const result = buildEditorPrompt(params);
+    expect(result).toContain('outline/character-bible.md');
+  });
+
+  it('references the world bible file', () => {
+    const result = buildEditorPrompt(params);
+    expect(result).toContain('outline/world-bible.md');
   });
 
   it('includes the continuity state as JSON', () => {
@@ -419,6 +425,11 @@ describe('buildEditorPrompt', () => {
     expect(result).not.toContain('<PR_NUMBER>');
   });
 
+  it('handles double-digit chapter numbers correctly', () => {
+    const result = buildEditorPrompt({ ...params, chapterNumber: 12 });
+    expect(result).toContain('manuscript/chapter-12.md');
+  });
+
   it('includes shared guard rails', () => {
     const result = buildEditorPrompt(params);
     expect(result).toContain('Guard Rails');
@@ -431,10 +442,8 @@ describe('buildEditorPrompt', () => {
 
 describe('buildReviserPrompt', () => {
   const params: Parameters<typeof buildReviserPrompt>[0] = {
-    chapterContent: '# Chapter 5: The Descent\n\nAlice stepped into the darkness.',
     reviewComments:
       '**[PACING]** The opening scene is too rushed.\n\n**[STYLE]** Tense shift on paragraph 3.',
-    chapterOutline: '## Chapter 5\n\nAlice descends into the city.',
     style: testStyle,
     wordCountTarget: 4000,
     revisionRound: 2,
@@ -470,14 +479,24 @@ describe('buildReviserPrompt', () => {
     expect(result).toContain('Tense shift on paragraph 3.');
   });
 
-  it('includes the current chapter content', () => {
+  it('references the chapter file to revise', () => {
     const result = buildReviserPrompt(params);
-    expect(result).toContain('Alice stepped into the darkness.');
+    expect(result).toContain('manuscript/chapter-05.md');
   });
 
-  it('includes the chapter outline', () => {
+  it('references the master outline file', () => {
     const result = buildReviserPrompt(params);
-    expect(result).toContain('Alice descends into the city.');
+    expect(result).toContain('outline/master-outline.md');
+  });
+
+  it('references the character bible file', () => {
+    const result = buildReviserPrompt(params);
+    expect(result).toContain('outline/character-bible.md');
+  });
+
+  it('references the world bible file', () => {
+    const result = buildReviserPrompt(params);
+    expect(result).toContain('outline/world-bible.md');
   });
 
   it('includes commit message referencing revision round', () => {
@@ -513,9 +532,7 @@ describe('buildReviserPrompt', () => {
 
 describe('buildContinuityCheckerPrompt', () => {
   const params: Parameters<typeof buildContinuityCheckerPrompt>[0] = {
-    chapterContent: '# Chapter 3: The Cavern\n\nAlice lit her torch and stepped forward.',
     chapterNumber: 3,
-    characterBible: '# Characters\n\nAlice — brave archaeologist, carries a torch',
     existingContinuityState: baseContinuityState,
   };
 
@@ -529,14 +546,28 @@ describe('buildContinuityCheckerPrompt', () => {
     expect(result).toContain('Chapter 3');
   });
 
-  it('includes the chapter content', () => {
+  it('references the chapter file to audit', () => {
     const result = buildContinuityCheckerPrompt(params);
-    expect(result).toContain('Alice lit her torch and stepped forward.');
+    expect(result).toContain('manuscript/chapter-03.md');
+  });
+
+  it('references the character bible file', () => {
+    const result = buildContinuityCheckerPrompt(params);
+    expect(result).toContain('outline/character-bible.md');
+  });
+
+  it('references the world bible file', () => {
+    const result = buildContinuityCheckerPrompt(params);
+    expect(result).toContain('outline/world-bible.md');
+  });
+
+  it('references the master outline file', () => {
+    const result = buildContinuityCheckerPrompt(params);
+    expect(result).toContain('outline/master-outline.md');
   });
 
   it('includes pruned continuity state snapshot for context', () => {
     const result = buildContinuityCheckerPrompt(params);
-    // Pruned state is embedded for the audit, but not the full state
     expect(result).toContain('"characters"');
     expect(result).toContain('recent window');
   });
@@ -546,11 +577,6 @@ describe('buildContinuityCheckerPrompt', () => {
     expect(result).toContain('continuity-delta.json');
     expect(result).toContain('Do not modify');
     expect(result).toContain('continuity-state.json');
-  });
-
-  it('embeds the character bible', () => {
-    const result = buildContinuityCheckerPrompt(params);
-    expect(result).toContain('brave archaeologist, carries a torch');
   });
 
   it('instructs ContinuityState JSON output', () => {
@@ -821,9 +847,7 @@ describe('buildWriterPrompt — series support', () => {
 
 describe('buildContinuityCheckerPrompt — series support', () => {
   const baseParams = {
-    chapterContent: '# Chapter 1\n\nAlice walked through the forest.',
     chapterNumber: 1,
-    characterBible: '# Characters\n\nAlice — protagonist',
     existingContinuityState: baseContinuityState,
   };
 
@@ -853,8 +877,7 @@ describe('buildContinuityCheckerPrompt — series support', () => {
 
 describe('buildEditorPrompt — series support', () => {
   const baseParams = {
-    chapterContent: '# Chapter 1\n\nAlice walked through the forest.',
-    chapterOutline: '## Chapter 1\n\nIntroduce Alice.',
+    chapterNumber: 1,
     style: testStyle,
     wordCountTarget: 4000,
     continuityState: baseContinuityState,

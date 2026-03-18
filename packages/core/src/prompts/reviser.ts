@@ -2,9 +2,7 @@ import type { Style } from '../config/types.js';
 import { buildSharedPreamble } from './shared.js';
 
 export interface ReviserPromptParams {
-  chapterContent: string;
   reviewComments: string;
-  chapterOutline: string;
   style: Style;
   wordCountTarget: number;
   revisionRound: number;
@@ -12,8 +10,7 @@ export interface ReviserPromptParams {
 }
 
 export function buildReviserPrompt(params: ReviserPromptParams): string {
-  const { chapterContent, reviewComments, chapterOutline, style, wordCountTarget, revisionRound, chapterNumber } =
-    params;
+  const { reviewComments, style, wordCountTarget, revisionRound, chapterNumber } = params;
 
   const paddedChapter = String(chapterNumber).padStart(2, '0');
   const chapterFile = `manuscript/chapter-${paddedChapter}.md`;
@@ -35,21 +32,20 @@ ${buildSharedPreamble()}
 - **Tense**: ${style.tense}
 - **POV**: ${style.pov}
 
-## Chapter Outline
+## Reference Materials
 
-${chapterOutline}
+The following files are available in the repository. Read them before beginning your revision.
+
+- **Chapter to revise**: \`${chapterFile}\` — the current draft you must improve
+- **Master outline**: \`outline/master-outline.md\` — the authoritative chapter-by-chapter outline (ensure revisions stay faithful to it)
+- **Character bible**: \`outline/character-bible.md\` — character profiles and relationships
+- **World bible**: \`outline/world-bible.md\` — world rules, locations, and setting details
 
 ## Review Comments to Address
 
 The following comments were left by the Editor agent. You MUST address every comment marked as required. Address advisory comments where doing so improves the chapter without violating other constraints.
 
 ${reviewComments}
-
-## Current Chapter Content
-
-\`\`\`markdown
-${chapterContent}
-\`\`\`
 
 ## Revision Instructions
 

@@ -54,25 +54,14 @@ export const handler = withSQSHandler(async (workItem, context) => {
     throw new Error(`Node not found: ${nodeId}`);
   }
 
-  const github = createGitHubClient(config.GITHUB_TOKEN, logger);
-  const repo = { owner: config.GITHUB_ORG, repo: project.repoName };
-
-  const paddedChapter = String(node.chapterNumber).padStart(2, '0');
-
-  const [chapterFile, characterBibleFile] = await Promise.all([
-    github.getFileContent(repo, `manuscript/chapter-${paddedChapter}.md`, 'main'),
-    github.getFileContent(repo, 'outline/character-bible.md', 'main'),
-  ]);
-
-  const chapterContent = Buffer.from(chapterFile.content, 'base64').toString('utf-8');
-  const characterBible = Buffer.from(characterBibleFile.content, 'base64').toString('utf-8');
-
   // Load continuity state for the pruned snapshot in the prompt.
   // The prompt includes only a bounded window — Claude never sees the full state.
   // Claude produces a delta; the worker finalize() merges it with the full state.
   let existingContinuityState: ContinuityState = EMPTY_CONTINUITY_STATE;
   if (node.chapterNumber > 1) {
     try {
+      const github = createGitHubClient(config.GITHUB_TOKEN, logger);
+      const repo = { owner: config.GITHUB_ORG, repo: project.repoName };
       const stateFile = await github.getFileContent(repo, 'notes/continuity-state.json', 'main');
       const stateContent = Buffer.from(stateFile.content, 'base64').toString('utf-8');
       existingContinuityState = JSON.parse(stateContent) as ContinuityState;
@@ -82,9 +71,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
   }
 
   const systemPrompt = buildContinuityCheckerPrompt({
-    chapterContent,
     chapterNumber: node.chapterNumber,
-    characterBible,
     existingContinuityState,
     seriesBookNumber: project.config.series?.bookNumber,
   });

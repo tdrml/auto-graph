@@ -3,15 +3,13 @@ import { pruneContinuityState } from '../writing/continuity.js';
 import { buildSharedPreamble } from './shared.js';
 
 export interface ContinuityCheckerPromptParams {
-  chapterContent: string;
   chapterNumber: number;
-  characterBible: string;
   existingContinuityState: ContinuityState;
   seriesBookNumber?: number | undefined;
 }
 
 export function buildContinuityCheckerPrompt(params: ContinuityCheckerPromptParams): string {
-  const { chapterContent, chapterNumber, characterBible, existingContinuityState, seriesBookNumber } = params;
+  const { chapterNumber, existingContinuityState, seriesBookNumber } = params;
   const prunedState = pruneContinuityState(existingContinuityState);
 
   const paddedChapter = String(chapterNumber).padStart(2, '0');
@@ -22,25 +20,22 @@ You are the Continuity-Checker agent for **Chapter ${chapterNumber}**. Your sole
 
 ${buildSharedPreamble()}
 
-## Input
+## Reference Materials
 
-### Chapter ${chapterNumber} Content
+The following files are available in the repository. Read them before beginning your audit.
 
-\`\`\`markdown
-${chapterContent}
-\`\`\`
+- **Chapter to audit**: \`manuscript/chapter-${paddedChapter}.md\` — the chapter you are checking for continuity
+- **Character bible**: \`outline/character-bible.md\` — character profiles, relationships, and arcs
+- **World bible**: \`outline/world-bible.md\` — world rules, locations, and setting details
+- **Master outline**: \`outline/master-outline.md\` — chapter-by-chapter outline (use to verify plot thread consistency)
 
-### Current Continuity State (recent window)
+## Current Continuity State (recent window)
 
 This is the current continuity snapshot (recent timeline entries and plot events). Use it to check this chapter for consistency.
 
 \`\`\`json
 ${JSON.stringify(prunedState, null, 2)}
-\`\`\`
-
-### Character Bible
-
-${characterBible}${seriesBookNumber !== undefined ? `
+\`\`\`${seriesBookNumber !== undefined ? `
 
 ### Series Context
 

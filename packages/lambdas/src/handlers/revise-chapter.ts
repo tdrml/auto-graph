@@ -72,28 +72,15 @@ export const handler = withSQSHandler(async (workItem, context) => {
     return;
   }
 
-  const github = createGitHubClient(config.GITHUB_TOKEN, logger);
-  const repo = { owner: config.GITHUB_ORG, repo: project.repoName };
-
   const paddedChapter = String(node.chapterNumber).padStart(2, '0');
   const branchName = `chapter-${paddedChapter}`;
-
-  const [chapterFile, masterOutlineFile] = await Promise.all([
-    github.getFileContent(repo, `manuscript/chapter-${paddedChapter}.md`, branchName),
-    github.getFileContent(repo, 'outline/master-outline.md', 'main'),
-  ]);
-
-  const chapterContent = Buffer.from(chapterFile.content, 'base64').toString('utf-8');
-  const chapterOutline = Buffer.from(masterOutlineFile.content, 'base64').toString('utf-8');
 
   const wordCountTarget = Math.floor(
     project.config.targetWordCount / project.config.chapterCount,
   );
 
   const systemPrompt = buildReviserPrompt({
-    chapterContent,
     reviewComments,
-    chapterOutline,
     style: project.config.style,
     wordCountTarget,
     revisionRound,

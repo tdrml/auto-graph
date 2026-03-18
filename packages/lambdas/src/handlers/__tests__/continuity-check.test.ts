@@ -160,9 +160,7 @@ beforeEach(() => {
   vi.mocked(TaskOutputService).mockImplementation(() => mockTaskOutputServiceMethods as never);
 
   mockGitHubClientMethods = {
-    getFileContent: vi.fn()
-      .mockResolvedValueOnce(makeFileContent('# Chapter 1 Prose'))
-      .mockResolvedValueOnce(makeFileContent('# Character Bible'))
+    getFileContent: vi.fn(),
   };
   vi.mocked(createGitHubClient).mockReturnValue(mockGitHubClientMethods as never);
 
@@ -196,33 +194,7 @@ describe('CONTINUITY_CHECK — happy path', () => {
     expect(mockTaskGraphServiceMethods.getLatest).toHaveBeenCalledWith('proj-123');
   });
 
-  it('fetches chapter content from main branch', async () => {
-    const workItem = { type: 'CONTINUITY_CHECK' as const, projectId: 'proj-123', nodeId: 'node-1' };
-    const event = makeEvent([makeRecord(workItem)]);
-
-    await handler(event, {} as never, () => {});
-
-    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
-      { owner: 'test-org', repo: 'the-dark-tower' },
-      'manuscript/chapter-01.md',
-      'main',
-    );
-  });
-
-  it('fetches character bible from main branch', async () => {
-    const workItem = { type: 'CONTINUITY_CHECK' as const, projectId: 'proj-123', nodeId: 'node-1' };
-    const event = makeEvent([makeRecord(workItem)]);
-
-    await handler(event, {} as never, () => {});
-
-    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledWith(
-      { owner: 'test-org', repo: 'the-dark-tower' },
-      'outline/character-bible.md',
-      'main',
-    );
-  });
-
-  it('passes empty continuity state for first chapter', async () => {
+  it('passes empty continuity state for first chapter and skips GitHub fetch', async () => {
     const workItem = { type: 'CONTINUITY_CHECK' as const, projectId: 'proj-123', nodeId: 'node-1' };
     const event = makeEvent([makeRecord(workItem)]);
 
@@ -235,9 +207,10 @@ describe('CONTINUITY_CHECK — happy path', () => {
       plotThreads: [],
       worldState: {},
     });
+    expect(mockGitHubClientMethods.getFileContent).not.toHaveBeenCalled();
   });
 
-  it('builds the continuity checker prompt with decoded content', async () => {
+  it('builds the continuity checker prompt with chapter number', async () => {
     const workItem = { type: 'CONTINUITY_CHECK' as const, projectId: 'proj-123', nodeId: 'node-1' };
     const event = makeEvent([makeRecord(workItem)]);
 
@@ -245,8 +218,6 @@ describe('CONTINUITY_CHECK — happy path', () => {
 
     expect(vi.mocked(buildContinuityCheckerPrompt)).toHaveBeenCalledOnce();
     const [params] = vi.mocked(buildContinuityCheckerPrompt).mock.calls[0]!;
-    expect(params.chapterContent).toBe('# Chapter 1 Prose');
-    expect(params.characterBible).toBe('# Character Bible');
     expect(params.chapterNumber).toBe(1);
   });
 
@@ -368,14 +339,13 @@ describe('CONTINUITY_CHECK — continuity state architecture', () => {
     mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(taskGraphWithMultipleNodes);
     mockGitHubClientMethods.getFileContent
       .mockReset()
-      .mockResolvedValueOnce(makeFileContent('# Chapter 2'))
-      .mockResolvedValueOnce(makeFileContent('# Characters'))
       .mockResolvedValueOnce(makeFileContent(JSON.stringify(continuityState)));
 
     const workItem = { type: 'CONTINUITY_CHECK' as const, projectId: 'proj-123', nodeId: 'node-2' };
     await handler(makeEvent([makeRecord(workItem)]), {} as never, () => {});
 
     // Prompt builder receives the state for pruning
+    expect(mockGitHubClientMethods.getFileContent).toHaveBeenCalledOnce();
     const [params] = vi.mocked(buildContinuityCheckerPrompt).mock.calls[0]!;
     expect(params.existingContinuityState.characters[0]?.name).toBe('Roland');
   });
@@ -391,8 +361,6 @@ describe('CONTINUITY_CHECK — continuity state architecture', () => {
     mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(taskGraphChapter2);
     mockGitHubClientMethods.getFileContent
       .mockReset()
-      .mockResolvedValueOnce(makeFileContent('# Chapter 2'))
-      .mockResolvedValueOnce(makeFileContent('# Characters'))
       .mockRejectedValueOnce(new Error('Not Found'));
 
     const workItem = { type: 'CONTINUITY_CHECK' as const, projectId: 'proj-123', nodeId: 'node-2' };
@@ -456,18 +424,6 @@ describe('CONTINUITY_CHECK — error handling', () => {
     const result = await handler(event, {} as never, () => {});
 
     expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-no-node' }] });
-  });
-
-  it('returns batch failure when GitHub getFileContent fails', async () => {
-    mockGitHubClientMethods.getFileContent.mockReset().mockRejectedValueOnce(new Error('GitHub error'));
-
-    const workItem = { type: 'CONTINUITY_CHECK' as const, projectId: 'proj-123', nodeId: 'node-1' };
-    const event = makeEvent([makeRecord(workItem, 'msg-gh-fail')]);
-
-    const result = await handler(event, {} as never, () => {});
-
-    expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'msg-gh-fail' }] });
-    expect(vi.mocked(launchECSTask)).not.toHaveBeenCalled();
   });
 
   it('returns batch failure when ECS task launch fails', async () => {
