@@ -8,11 +8,12 @@ vi.mock('@auto-graph/core', async (importOriginal) => {
     AgentRunService: vi.fn(),
     ProjectService: vi.fn(),
     TaskGraphService: vi.fn(),
+    RateLimitService: vi.fn(),
     enqueue: vi.fn().mockResolvedValue(undefined),
   };
 });
 
-import { AgentRunService, ProjectService, ProjectType, TaskGraphService, enqueue } from '@auto-graph/core';
+import { AgentRunService, ProjectService, ProjectType, TaskGraphService, RateLimitService, enqueue } from '@auto-graph/core';
 import type { AgentRunItem, ProjectItem, TaskGraphItem, TaskNode } from '@auto-graph/core';
 import { handler } from '../reconcile-enqueuer.js';
 
@@ -91,6 +92,7 @@ function makeTaskGraph(nodes: TaskNode[]): TaskGraphItem {
 let mockAgentRunServiceMethods: {
   listStalled: ReturnType<typeof vi.fn>;
   get: ReturnType<typeof vi.fn>;
+  listByProject: ReturnType<typeof vi.fn>;
 };
 
 let mockProjectServiceMethods: {
@@ -99,6 +101,10 @@ let mockProjectServiceMethods: {
 
 let mockTaskGraphServiceMethods: {
   getLatest: ReturnType<typeof vi.fn>;
+};
+
+let mockRateLimitServiceMethods: {
+  isActive: ReturnType<typeof vi.fn>;
 };
 
 beforeEach(() => {
@@ -111,6 +117,7 @@ beforeEach(() => {
   mockAgentRunServiceMethods = {
     listStalled: vi.fn().mockResolvedValue([]),
     get: vi.fn().mockResolvedValue(undefined),
+    listByProject: vi.fn().mockResolvedValue([]),
   };
   mockProjectServiceMethods = {
     listActive: vi.fn().mockResolvedValue([]),
@@ -118,10 +125,14 @@ beforeEach(() => {
   mockTaskGraphServiceMethods = {
     getLatest: vi.fn().mockResolvedValue(undefined),
   };
+  mockRateLimitServiceMethods = {
+    isActive: vi.fn().mockResolvedValue(false),
+  };
 
   vi.mocked(AgentRunService).mockImplementation(() => mockAgentRunServiceMethods as never);
   vi.mocked(ProjectService).mockImplementation(() => mockProjectServiceMethods as never);
   vi.mocked(TaskGraphService).mockImplementation(() => mockTaskGraphServiceMethods as never);
+  vi.mocked(RateLimitService).mockImplementation(() => mockRateLimitServiceMethods as never);
   vi.mocked(enqueue).mockResolvedValue(undefined);
 });
 
@@ -425,6 +436,198 @@ describe('reconcile-enqueuer — stalled nodes heartbeat', () => {
     const [, , options] = vi.mocked(enqueue).mock.calls[0]!;
     const expectedBucket = Math.floor(Date.now() / (15 * 60 * 1000));
     expect(options?.deduplicationId).toBe(`heartbeat-node-abc-${expectedBucket}`);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Sweep 3: Stalled projects
+// ---------------------------------------------------------------------------
+
+describe('reconcile-enqueuer — stalled projects sweep', () => {
+  const twentyMinAgo = new Date(Date.now() - 20 * 60 * 1000).toISOString();
+  const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+
+  it('skips when rate-limit circuit breaker is active', async () => {
+    mockRateLimitServiceMethods.isActive.mockResolvedValueOnce(true);
+    const project = makeProject();
+    mockProjectServiceMethods.listActive.mockResolvedValueOnce([project]);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(
+      makeTaskGraph([makeNode({ status: 'PENDING' })]),
+    );
+    mockAgentRunServiceMethods.listByProject.mockResolvedValueOnce([
+      makeAgentRunItem({ status: 'SUCCEEDED', completedAt: twentyMinAgo }),
+    ]);
+
+    await handler(undefined);
+
+    // Sweep 3 should not enqueue TRIGGER_NEXT_CHAPTER
+    const triggerCalls = vi.mocked(enqueue).mock.calls.filter(
+      ([, item]) => (item as { type: string }).type === 'TRIGGER_NEXT_CHAPTER',
+    );
+    expect(triggerCalls).toHaveLength(0);
+  });
+
+  it('skips when project has RUNNING agent runs', async () => {
+    const project = makeProject();
+    mockProjectServiceMethods.listActive.mockResolvedValueOnce([project]);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(
+      makeTaskGraph([makeNode({ status: 'PENDING' })]),
+    );
+    mockAgentRunServiceMethods.listByProject.mockResolvedValueOnce([
+      makeAgentRunItem({ status: 'RUNNING' }),
+    ]);
+
+    await handler(undefined);
+
+    const triggerCalls = vi.mocked(enqueue).mock.calls.filter(
+      ([, item]) => (item as { type: string }).type === 'TRIGGER_NEXT_CHAPTER',
+    );
+    expect(triggerCalls).toHaveLength(0);
+  });
+
+  it('skips when project has PENDING agent runs', async () => {
+    const project = makeProject();
+    mockProjectServiceMethods.listActive.mockResolvedValueOnce([project]);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(
+      makeTaskGraph([makeNode({ status: 'PENDING' })]),
+    );
+    mockAgentRunServiceMethods.listByProject.mockResolvedValueOnce([
+      makeAgentRunItem({ status: 'PENDING' }),
+    ]);
+
+    await handler(undefined);
+
+    const triggerCalls = vi.mocked(enqueue).mock.calls.filter(
+      ([, item]) => (item as { type: string }).type === 'TRIGGER_NEXT_CHAPTER',
+    );
+    expect(triggerCalls).toHaveLength(0);
+  });
+
+  it('skips when project has RATE_LIMITED agent runs', async () => {
+    const project = makeProject();
+    mockProjectServiceMethods.listActive.mockResolvedValueOnce([project]);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(
+      makeTaskGraph([makeNode({ status: 'PENDING' })]),
+    );
+    mockAgentRunServiceMethods.listByProject.mockResolvedValueOnce([
+      makeAgentRunItem({ status: 'RATE_LIMITED', completedAt: twentyMinAgo }),
+    ]);
+
+    await handler(undefined);
+
+    const triggerCalls = vi.mocked(enqueue).mock.calls.filter(
+      ([, item]) => (item as { type: string }).type === 'TRIGGER_NEXT_CHAPTER',
+    );
+    expect(triggerCalls).toHaveLength(0);
+  });
+
+  it('skips when last agent run completed less than 15 minutes ago', async () => {
+    const project = makeProject();
+    mockProjectServiceMethods.listActive.mockResolvedValueOnce([project]);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(
+      makeTaskGraph([makeNode({ status: 'PENDING' })]),
+    );
+    mockAgentRunServiceMethods.listByProject.mockResolvedValueOnce([
+      makeAgentRunItem({ status: 'SUCCEEDED', completedAt: fiveMinAgo }),
+    ]);
+
+    await handler(undefined);
+
+    const triggerCalls = vi.mocked(enqueue).mock.calls.filter(
+      ([, item]) => (item as { type: string }).type === 'TRIGGER_NEXT_CHAPTER',
+    );
+    expect(triggerCalls).toHaveLength(0);
+  });
+
+  it('skips when project has no completed runs', async () => {
+    const project = makeProject();
+    mockProjectServiceMethods.listActive.mockResolvedValueOnce([project]);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(
+      makeTaskGraph([makeNode({ status: 'PENDING' })]),
+    );
+    mockAgentRunServiceMethods.listByProject.mockResolvedValueOnce([]);
+
+    await handler(undefined);
+
+    const triggerCalls = vi.mocked(enqueue).mock.calls.filter(
+      ([, item]) => (item as { type: string }).type === 'TRIGGER_NEXT_CHAPTER',
+    );
+    expect(triggerCalls).toHaveLength(0);
+  });
+
+  it('enqueues TRIGGER_NEXT_CHAPTER for stalled project', async () => {
+    const project = makeProject({ projectId: 'proj-stalled' });
+    mockProjectServiceMethods.listActive.mockResolvedValueOnce([project]);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(
+      makeTaskGraph([
+        makeNode({ nodeId: 'n1', status: 'MERGED' }),
+        makeNode({ nodeId: 'n2', status: 'PENDING', dependencies: ['n1'] }),
+      ]),
+    );
+    mockAgentRunServiceMethods.listByProject.mockResolvedValueOnce([
+      makeAgentRunItem({ status: 'SUCCEEDED', completedAt: twentyMinAgo }),
+    ]);
+
+    await handler(undefined);
+
+    const triggerCalls = vi.mocked(enqueue).mock.calls.filter(
+      ([, item]) => (item as { type: string }).type === 'TRIGGER_NEXT_CHAPTER',
+    );
+    expect(triggerCalls).toHaveLength(1);
+    const [, workItem, options] = triggerCalls[0]!;
+    expect(workItem).toEqual({
+      type: 'TRIGGER_NEXT_CHAPTER',
+      projectId: 'proj-stalled',
+    });
+    expect(options?.deduplicationId).toMatch(/^stalled-project-proj-stalled-\d+$/);
+  });
+
+  it('enqueues for multiple stalled projects', async () => {
+    const projectA = makeProject({ projectId: 'proj-a' });
+    const projectB = makeProject({ projectId: 'proj-b' });
+    mockProjectServiceMethods.listActive.mockResolvedValueOnce([projectA, projectB]);
+    mockTaskGraphServiceMethods.getLatest
+      .mockResolvedValueOnce(makeTaskGraph([makeNode({ status: 'PENDING' })]))
+      .mockResolvedValueOnce(makeTaskGraph([makeNode({ status: 'PENDING' })]));
+    mockAgentRunServiceMethods.listByProject
+      .mockResolvedValueOnce([
+        makeAgentRunItem({ status: 'SUCCEEDED', completedAt: twentyMinAgo }),
+      ])
+      .mockResolvedValueOnce([
+        makeAgentRunItem({ status: 'SUCCEEDED', completedAt: twentyMinAgo }),
+      ]);
+
+    await handler(undefined);
+
+    const triggerCalls = vi.mocked(enqueue).mock.calls.filter(
+      ([, item]) => (item as { type: string }).type === 'TRIGGER_NEXT_CHAPTER',
+    );
+    expect(triggerCalls).toHaveLength(2);
+    const projectIds = triggerCalls.map(
+      ([, item]) => (item as { projectId: string }).projectId,
+    );
+    expect(projectIds).toContain('proj-a');
+    expect(projectIds).toContain('proj-b');
+  });
+
+  it('uses time-bucketed dedup ID', async () => {
+    const project = makeProject({ projectId: 'proj-xyz' });
+    mockProjectServiceMethods.listActive.mockResolvedValueOnce([project]);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(
+      makeTaskGraph([makeNode({ status: 'PENDING' })]),
+    );
+    mockAgentRunServiceMethods.listByProject.mockResolvedValueOnce([
+      makeAgentRunItem({ status: 'SUCCEEDED', completedAt: twentyMinAgo }),
+    ]);
+
+    await handler(undefined);
+
+    const triggerCalls = vi.mocked(enqueue).mock.calls.filter(
+      ([, item]) => (item as { type: string }).type === 'TRIGGER_NEXT_CHAPTER',
+    );
+    const [, , options] = triggerCalls[0]!;
+    const expectedBucket = Math.floor(Date.now() / (15 * 60 * 1000));
+    expect(options?.deduplicationId).toBe(`stalled-project-proj-xyz-${expectedBucket}`);
   });
 });
 

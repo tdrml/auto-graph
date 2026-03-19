@@ -47,7 +47,7 @@ vi.mock('../../shared/index.js', async (importOriginal) => {
 import { store, resetStore } from './helpers/store.js';
 import { resetQueue, pendingQueue } from './helpers/queue.js';
 import { resetMockGitHub } from './helpers/mock-github.js';
-import { BASE_ENV, MOCK_TASK_ARN } from './helpers/test-data.js';
+import { BASE_ENV, MOCK_TASK_ARN, PROJECT_ID, makeProjectItem, makeTaskGraphItem, makeChapterNode } from './helpers/test-data.js';
 import { reconcileEnqueuerHandler } from './helpers/pipeline-runner.js';
 
 const FIFTEEN_MINUTES_AGO = new Date(Date.now() - 15 * 60 * 1000).toISOString();
@@ -232,5 +232,100 @@ describe('Stalled run detection (reconcile-enqueuer)', () => {
     await reconcileEnqueuerHandler(undefined);
 
     expect(pendingQueue).toHaveLength(20);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Sweep 3: Stalled project detection
+// ---------------------------------------------------------------------------
+
+const TWENTY_MINUTES_AGO = new Date(Date.now() - 20 * 60 * 1000).toISOString();
+
+describe('Stalled project detection (reconcile-enqueuer)', () => {
+  it('enqueues TRIGGER_NEXT_CHAPTER when project is idle with completed runs', async () => {
+    store.projects.set(PROJECT_ID, makeProjectItem({ status: 'WRITING' }));
+    store.taskGraphsByProjectVersion.set(PROJECT_ID, new Map());
+    store.taskGraphsByProjectVersion.get(PROJECT_ID)!.set(
+      2,
+      makeTaskGraphItem([
+        makeChapterNode('node-1', 1, { status: 'MERGED' }),
+        makeChapterNode('node-2', 2, { status: 'PENDING', dependencies: ['node-1'] }),
+      ]),
+    );
+    store.taskGraphLatestVersion.set(PROJECT_ID, 2);
+
+    store.agentRuns.set('run-done', {
+      runId: 'run-done',
+      projectId: PROJECT_ID,
+      taskArn: MOCK_TASK_ARN,
+      workerType: 'continuity-checker',
+      nodeId: 'node-1',
+      status: 'SUCCEEDED',
+      startedAt: TWENTY_MINUTES_AGO,
+      completedAt: TWENTY_MINUTES_AGO,
+    });
+
+    await reconcileEnqueuerHandler(undefined);
+
+    const triggers = (pendingQueue as Array<{ type: string; projectId?: string }>).filter(
+      (i) => i.type === 'TRIGGER_NEXT_CHAPTER',
+    );
+    expect(triggers).toHaveLength(1);
+    expect(triggers[0]!.projectId).toBe(PROJECT_ID);
+  });
+
+  it('does not enqueue when project has a RUNNING agent run', async () => {
+    store.projects.set(PROJECT_ID, makeProjectItem({ status: 'WRITING' }));
+    store.taskGraphsByProjectVersion.set(PROJECT_ID, new Map());
+    store.taskGraphsByProjectVersion.get(PROJECT_ID)!.set(
+      2,
+      makeTaskGraphItem([makeChapterNode('node-1', 1, { status: 'WRITING', assignedRunId: 'run-active' })]),
+    );
+    store.taskGraphLatestVersion.set(PROJECT_ID, 2);
+
+    store.agentRuns.set('run-active', {
+      runId: 'run-active',
+      projectId: PROJECT_ID,
+      taskArn: MOCK_TASK_ARN,
+      workerType: 'writer',
+      nodeId: 'node-1',
+      status: 'RUNNING',
+      startedAt: FIVE_MINUTES_AGO,
+    });
+
+    await reconcileEnqueuerHandler(undefined);
+
+    const triggers = (pendingQueue as Array<{ type: string }>).filter(
+      (i) => i.type === 'TRIGGER_NEXT_CHAPTER',
+    );
+    expect(triggers).toHaveLength(0);
+  });
+
+  it('does not enqueue when project has a RATE_LIMITED agent run', async () => {
+    store.projects.set(PROJECT_ID, makeProjectItem({ status: 'WRITING' }));
+    store.taskGraphsByProjectVersion.set(PROJECT_ID, new Map());
+    store.taskGraphsByProjectVersion.get(PROJECT_ID)!.set(
+      2,
+      makeTaskGraphItem([makeChapterNode('node-1', 1, { status: 'WRITING', assignedRunId: 'run-rl' })]),
+    );
+    store.taskGraphLatestVersion.set(PROJECT_ID, 2);
+
+    store.agentRuns.set('run-rl', {
+      runId: 'run-rl',
+      projectId: PROJECT_ID,
+      taskArn: MOCK_TASK_ARN,
+      workerType: 'writer',
+      nodeId: 'node-1',
+      status: 'RATE_LIMITED',
+      startedAt: TWENTY_MINUTES_AGO,
+      completedAt: TWENTY_MINUTES_AGO,
+    });
+
+    await reconcileEnqueuerHandler(undefined);
+
+    const triggers = (pendingQueue as Array<{ type: string }>).filter(
+      (i) => i.type === 'TRIGGER_NEXT_CHAPTER',
+    );
+    expect(triggers).toHaveLength(0);
   });
 });

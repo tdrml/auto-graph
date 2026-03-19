@@ -5,6 +5,7 @@ import {
   AgentRunService,
   ProjectService,
   TaskGraphService,
+  RateLimitService,
   enqueue,
 } from '@auto-graph/core';
 import type { TaskNodeStatus } from '@auto-graph/core';
@@ -27,11 +28,14 @@ const HEARTBEAT_BUCKET_MS = 15 * 60 * 1000;
 /**
  * Triggered by EventBridge schedule (every 5 minutes).
  *
- * Two sweeps:
+ * Three sweeps:
  * 1. Stalled runs — agent runs stuck in RUNNING for >10 minutes (existing).
  * 2. Stalled nodes — task graph nodes stuck in an active status whose assigned
  *    agent run has already completed. This catches messages lost to the DLQ
  *    by re-enqueuing RECONCILE so the next action is re-derived.
+ * 3. Stalled projects — active projects with no in-progress work and no
+ *    rate-limit backoff. This catches TRIGGER_NEXT_CHAPTER messages lost to
+ *    the DLQ by re-enqueuing a fresh trigger.
  */
 export const handler = async (_event: unknown): Promise<void> => {
   const config = loadEnvironmentConfig();
@@ -41,6 +45,7 @@ export const handler = async (_event: unknown): Promise<void> => {
   const agentRunService = new AgentRunService(dynamoClient, config.DYNAMODB_TABLE_PREFIX);
   const projectService = new ProjectService(dynamoClient, config.DYNAMODB_TABLE_PREFIX);
   const taskGraphService = new TaskGraphService(dynamoClient, config.DYNAMODB_TABLE_PREFIX);
+  const rateLimitService = new RateLimitService(dynamoClient, config.DYNAMODB_TABLE_PREFIX);
 
   // -------------------------------------------------------------------------
   // Sweep 1: Stalled agent runs (RUNNING > 10 min)
@@ -146,9 +151,54 @@ export const handler = async (_event: unknown): Promise<void> => {
     }
   }
 
+  // -------------------------------------------------------------------------
+  // Sweep 3: Stalled projects — no active work and no rate-limit backoff
+  // -------------------------------------------------------------------------
+
+  let stalledProjectCount = 0;
+
+  const rateLimitActive = await rateLimitService.isActive();
+
+  if (!rateLimitActive) {
+    for (const project of activeProjects) {
+      const runs = await agentRunService.listByProject(project.projectId);
+
+      // Skip if any run is still active
+      if (runs.some((r) => r.status === 'RUNNING' || r.status === 'PENDING')) continue;
+
+      // Skip if any run is rate-limited (recovery Lambda will handle it)
+      if (runs.some((r) => r.status === 'RATE_LIMITED')) continue;
+
+      // Find most recent completion time
+      const completedTimes = runs
+        .filter((r) => r.completedAt)
+        .map((r) => new Date(r.completedAt!).getTime());
+
+      if (completedTimes.length === 0) continue;
+
+      const mostRecentCompletion = Math.max(...completedTimes);
+      if (Date.now() - mostRecentCompletion < NODE_STALL_THRESHOLD_MS) continue;
+
+      // Project is stalled — re-enqueue TRIGGER_NEXT_CHAPTER
+      const timeBucket = Math.floor(Date.now() / HEARTBEAT_BUCKET_MS);
+      await enqueue(
+        config.SQS_QUEUE_URL_PREFIX,
+        { type: 'TRIGGER_NEXT_CHAPTER', projectId: project.projectId },
+        { deduplicationId: `stalled-project-${project.projectId}-${timeBucket}` },
+      );
+
+      stalledProjectCount++;
+      logger.info('Sweep 3: re-enqueued TRIGGER_NEXT_CHAPTER for stalled project', {
+        projectId: project.projectId,
+        lastCompletedAt: new Date(mostRecentCompletion).toISOString(),
+      });
+    }
+  }
+
   logger.info('Reconcile enqueuer complete', {
     stalledRunCount: stalledRuns.length,
     stalledNodeCount,
+    stalledProjectCount,
     activeProjectCount: activeProjects.length,
   });
 };
