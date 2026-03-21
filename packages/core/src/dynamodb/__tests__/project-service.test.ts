@@ -29,6 +29,7 @@ const baseConfig = {
   style: { voice: 'third-person', tense: 'past' as const, pov: 'third-limited' as const },
   maxRevisionRounds: 5,
   concurrencyLimit: 3,
+  author: 'Quinn Halbrook',
 };
 
 const baseItem: ProjectItem = {

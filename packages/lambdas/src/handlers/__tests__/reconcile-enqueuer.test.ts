@@ -51,6 +51,7 @@ function makeProject(overrides: Partial<ProjectItem> = {}): ProjectItem {
       projectId: 'proj-123',
       projectType: ProjectType.NOVEL,
       title: 'Test Book',
+      author: 'Quinn Halbrook',
       premise: 'A test premise',
       genre: 'Fiction',
       targetWordCount: 100000,
