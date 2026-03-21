@@ -1,0 +1,39 @@
+# This workflow is scaffolded with workflow_dispatch only.
+# The push trigger is added automatically when the book pipeline completes.
+#
+# Once enabled, pushes to main that touch manuscript/**, metadata.yaml,
+# style.css, or cover.jpg will trigger an EPUB build + validation.
+
+name: Build Book
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pandoc
+        run: sudo apt-get update && sudo apt-get install -y pandoc
+
+      - name: Build EPUB
+        run: |
+          pandoc metadata.yaml \
+            manuscript/frontmatter.md manuscript/chapter-*.md manuscript/backmatter.md \
+            -o <repo-name>.epub \
+            --toc --toc-depth=1 \
+            --epub-cover-image=cover.jpg \
+            --css=style.css
+
+      - name: Validate EPUB
+        run: |
+          sudo apt-get install -y epubcheck
+          epubcheck <repo-name>.epub
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ebook
+          path: <repo-name>.epub

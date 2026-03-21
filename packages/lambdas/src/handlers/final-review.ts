@@ -4,6 +4,7 @@ import {
   TaskGraphService,
   createGitHubClient,
   validateWordCount,
+  buildBookWorkflow,
 } from '@auto-graph/core';
 import { withSQSHandler } from '../shared/index.js';
 
@@ -62,6 +63,15 @@ export const handler = withSQSHandler(async (workItem, context) => {
   const chapterCount = taskGraph.nodes.length;
 
   await projectService.setComplete(projectId, totalWordCount, chapterCount);
+
+  // Enable the build-book workflow push trigger now that the book is complete
+  const workflowContent = buildBookWorkflow(project.repoName, true);
+  await github.createOrUpdateFile(
+    repo,
+    '.github/workflows/build-book.yml',
+    workflowContent,
+    'ci: enable build-book workflow push trigger',
+  );
 
   logger.info('Final review complete, project marked COMPLETE', {
     projectId,

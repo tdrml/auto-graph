@@ -17,6 +17,14 @@ import type {
   ProjectConfig,
   RepoRef,
 } from './types.js';
+import {
+  STYLE_CSS,
+  GENERATE_COVER_PY,
+  buildBookWorkflow,
+  metadataYaml,
+  kdpYaml,
+  publishingGuide,
+} from '../templates/index.js';
 
 const OctokitWithPlugins = Octokit.plugin(retry, throttling);
 
@@ -115,6 +123,13 @@ export class GitHubClient {
       '',
     ].join('\n');
 
+    const repoName = repo.repo;
+    const bookMeta = {
+      title: projectConfig.title,
+      author: projectConfig.author,
+      repoName,
+    };
+
     const { data: treeData } = await this.octokit.git.createTree({
       owner: repo.owner,
       repo: repo.repo,
@@ -125,6 +140,12 @@ export class GitHubClient {
         { path: 'notes/.gitkeep', mode: '100644', type: 'blob', content: '' },
         { path: 'continuity/.gitkeep', mode: '100644', type: 'blob', content: '' },
         { path: 'README.md', mode: '100644', type: 'blob', content: readmeContent },
+        { path: 'PUBLISHING.md', mode: '100644', type: 'blob', content: publishingGuide(bookMeta) },
+        { path: 'style.css', mode: '100644', type: 'blob', content: STYLE_CSS },
+        { path: 'metadata.yaml', mode: '100644', type: 'blob', content: metadataYaml(bookMeta) },
+        { path: 'kdp.yaml', mode: '100644', type: 'blob', content: kdpYaml(bookMeta) },
+        { path: 'scripts/generate_cover.py', mode: '100755', type: 'blob', content: GENERATE_COVER_PY },
+        { path: '.github/workflows/build-book.yml', mode: '100644', type: 'blob', content: buildBookWorkflow(repoName, false) },
       ],
     });
 

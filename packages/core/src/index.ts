@@ -8,3 +8,4 @@ export * from './queue/index.js';
 export * from './writing/index.js';
 export * from './prompts/index.js';
 export * from './merge-policy/index.js';
+export * from './templates/index.js';

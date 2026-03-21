@@ -51,6 +51,7 @@ const validProject = {
     style: { voice: 'sparse', tense: 'past' as const, pov: 'third-limited' as const },
     maxRevisionRounds: 5,
     concurrencyLimit: 1,
+    author: 'Quinn Halbrook',
   },
 };
 
@@ -78,6 +79,7 @@ let mockTaskGraphServiceMethods: {
 };
 let mockGitHubClientMethods: {
   getFileContent: ReturnType<typeof vi.fn>;
+  createOrUpdateFile: ReturnType<typeof vi.fn>;
 };
 
 function makeEvent(projectId: string): SQSEvent {
@@ -123,6 +125,7 @@ beforeEach(() => {
 
   mockGitHubClientMethods = {
     getFileContent: vi.fn(),
+    createOrUpdateFile: vi.fn().mockResolvedValue(undefined),
   };
   vi.mocked(createGitHubClient).mockReturnValue(mockGitHubClientMethods as never);
 });
@@ -162,6 +165,18 @@ describe('final-review handler', () => {
       450, // 100 + 200 + 150
       3,
     );
+  });
+
+  it('enables build-book workflow push trigger after completion', async () => {
+    await handler(makeEvent('proj-123'), {} as never, () => {});
+
+    expect(mockGitHubClientMethods.createOrUpdateFile).toHaveBeenCalledOnce();
+    const [repo, path, content, message] = mockGitHubClientMethods.createOrUpdateFile.mock.calls[0]!;
+    expect(repo).toEqual({ owner: 'test-org', repo: 'the-dark-tower' });
+    expect(path).toBe('.github/workflows/build-book.yml');
+    expect(content).toContain('push:');
+    expect(content).toContain("paths: ['manuscript/**'");
+    expect(message).toContain('enable');
   });
 
   it('throws when project is not found', async () => {

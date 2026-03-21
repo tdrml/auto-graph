@@ -155,6 +155,7 @@ describe('GitHubClient.createScaffold', () => {
     style: { voice: 'third-person', tense: 'past' as const, pov: 'third-limited' as const },
     maxRevisionRounds: 5,
     concurrencyLimit: 3,
+    author: 'Quinn Halbrook',
   };
 
   beforeEach(() => {
@@ -197,6 +198,12 @@ describe('GitHubClient.createScaffold', () => {
           expect.objectContaining({ path: 'notes/.gitkeep' }),
           expect.objectContaining({ path: 'continuity/.gitkeep' }),
           expect.objectContaining({ path: 'README.md' }),
+          expect.objectContaining({ path: 'PUBLISHING.md' }),
+          expect.objectContaining({ path: 'style.css' }),
+          expect.objectContaining({ path: 'metadata.yaml' }),
+          expect.objectContaining({ path: 'kdp.yaml' }),
+          expect.objectContaining({ path: 'scripts/generate_cover.py' }),
+          expect.objectContaining({ path: '.github/workflows/build-book.yml' }),
         ]),
       }),
     );
@@ -226,13 +233,37 @@ describe('GitHubClient.createScaffold', () => {
     expect(readmeEntry?.content).toContain('proj-001');
   });
 
-  it('creates five entries in the tree', async () => {
+  it('creates eleven entries in the tree', async () => {
     await client.createScaffold(repo, projectConfig);
 
     const createTreeCall = mockOctokit.git.createTree.mock.calls[0]![0] as {
       tree: unknown[];
     };
-    expect(createTreeCall.tree).toHaveLength(5);
+    expect(createTreeCall.tree).toHaveLength(11);
+  });
+
+  it('includes publishing files with project-specific content', async () => {
+    await client.createScaffold(repo, projectConfig);
+
+    const createTreeCall = mockOctokit.git.createTree.mock.calls[0]![0] as {
+      tree: Array<{ path: string; content?: string }>;
+    };
+
+    const metadataEntry = createTreeCall.tree.find((f) => f.path === 'metadata.yaml');
+    expect(metadataEntry?.content).toContain('My Great Novel');
+    expect(metadataEntry?.content).toContain('Quinn Halbrook');
+
+    const kdpEntry = createTreeCall.tree.find((f) => f.path === 'kdp.yaml');
+    expect(kdpEntry?.content).toContain('My Great Novel');
+    expect(kdpEntry?.content).toContain('Quinn Halbrook');
+
+    const workflowEntry = createTreeCall.tree.find((f) => f.path === '.github/workflows/build-book.yml');
+    expect(workflowEntry?.content).toContain('my-book.epub');
+    expect(workflowEntry?.content).toContain('workflow_dispatch');
+    expect(workflowEntry?.content).not.toContain('push:');
+
+    const publishingEntry = createTreeCall.tree.find((f) => f.path === 'PUBLISHING.md');
+    expect(publishingEntry?.content).toContain('my-book.epub');
   });
 });
 
