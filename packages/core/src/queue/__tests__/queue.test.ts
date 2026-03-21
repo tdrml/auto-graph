@@ -78,7 +78,7 @@ describe('parseWorkItem', () => {
   it('parses all 14 work-item types without error', () => {
     const items: WorkItem[] = [
       { type: 'BOOTSTRAP_PROJECT', projectId: 'p', issueNumber: 1, issueBody: 'body' },
-      { type: 'BOOTSTRAP_REPO', projectId: 'p' },
+      { type: 'BOOTSTRAP_REPO', projectId: 'p', issueNumber: 1 },
       { type: 'GENERATE_OUTLINE', projectId: 'p' },
       { type: 'PLAN_CHAPTERS', projectId: 'p' },
       { type: 'CREATE_ISSUES', projectId: 'p' },
@@ -136,7 +136,7 @@ describe('enqueue', () => {
         `${queueUrlPrefix}-bootstrap-project.fifo`,
       ],
       [
-        { type: 'BOOTSTRAP_REPO', projectId: 'p' },
+        { type: 'BOOTSTRAP_REPO', projectId: 'p', issueNumber: 1 },
         `${queueUrlPrefix}-bootstrap-repo.fifo`,
       ],
       [
@@ -191,7 +191,7 @@ describe('enqueue', () => {
   it('uses provided deduplicationId override', async () => {
     sqsMock.on(SendMessageCommand).resolves({});
 
-    const item: WorkItem = { type: 'BOOTSTRAP_REPO', projectId: 'proj-5' };
+    const item: WorkItem = { type: 'BOOTSTRAP_REPO', projectId: 'proj-5', issueNumber: 1 };
     await enqueue(queueUrlPrefix, item, { deduplicationId: 'my-dedup-id' }, client);
 
     const calls = sqsMock.commandCalls(SendMessageCommand);

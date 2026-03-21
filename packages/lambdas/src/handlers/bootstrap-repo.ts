@@ -159,7 +159,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
     throw new Error(`Unexpected work item type: ${workItem.type}`);
   }
 
-  const { projectId } = workItem;
+  const { projectId, issueNumber } = workItem;
 
   const dynamoClient = createDynamoClient(config.AWS_REGION);
   const projectService = new ProjectService(dynamoClient, config.DYNAMODB_TABLE_PREFIX);
@@ -206,6 +206,13 @@ export const handler = withSQSHandler(async (workItem, context) => {
       logger,
     );
   }
+
+  // Comment on the kickoff issue with a link to the new repo
+  await github.addPRComment(
+    { owner: org, repo: config.ORCHESTRATION_REPO },
+    issueNumber,
+    `Repository created: [${org}/${repoName}](${repoUrl})`,
+  );
 
   await projectService.updateRepo(projectId, repoUrl, 'OUTLINING');
 

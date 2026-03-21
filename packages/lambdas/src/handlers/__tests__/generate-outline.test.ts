@@ -365,7 +365,7 @@ describe('error handling', () => {
   });
 
   it('reports non-GENERATE_OUTLINE work items as batch failures', async () => {
-    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123', issueNumber: 1 };
     const event = makeEvent([makeRecord(workItem)]);
 
     const result = await handler(event, {} as never, () => {});

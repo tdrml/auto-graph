@@ -10,6 +10,7 @@ export const BootstrapProjectSchema = z.object({
 export const BootstrapRepoSchema = z.object({
   type: z.literal('BOOTSTRAP_REPO'),
   projectId: z.string().min(1),
+  issueNumber: z.number().int().positive(),
 });
 
 export const GenerateOutlineSchema = z.object({

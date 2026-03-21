@@ -89,6 +89,7 @@ let mockProjectServiceMethods: {
 let mockGitHubMethods: {
   createRepo: ReturnType<typeof vi.fn>;
   createScaffold: ReturnType<typeof vi.fn>;
+  addPRComment: ReturnType<typeof vi.fn>;
   getFileContent: ReturnType<typeof vi.fn>;
   listDirectory: ReturnType<typeof vi.fn>;
   commitFiles: ReturnType<typeof vi.fn>;
@@ -110,6 +111,7 @@ beforeEach(() => {
   mockGitHubMethods = {
     createRepo: vi.fn().mockResolvedValue(createdRepo),
     createScaffold: vi.fn().mockResolvedValue(undefined),
+    addPRComment: vi.fn().mockResolvedValue(undefined),
     getFileContent: vi.fn().mockResolvedValue({
       path: 'test',
       content: Buffer.from('test content').toString('base64'),
@@ -130,7 +132,7 @@ beforeEach(() => {
 
 describe('BOOTSTRAP_REPO — happy path', () => {
   it('loads the project record from DynamoDB', async () => {
-    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123', issueNumber: 42 };
     const event = makeEvent([makeRecord(workItem)]);
 
     await handler(event, {} as never, () => {});
@@ -140,7 +142,7 @@ describe('BOOTSTRAP_REPO — happy path', () => {
   });
 
   it('creates the GitHub repo in the configured org', async () => {
-    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123', issueNumber: 42 };
     const event = makeEvent([makeRecord(workItem)]);
 
     await handler(event, {} as never, () => {});
@@ -152,7 +154,7 @@ describe('BOOTSTRAP_REPO — happy path', () => {
   });
 
   it('initializes the repo with the writing scaffold', async () => {
-    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123', issueNumber: 42 };
     const event = makeEvent([makeRecord(workItem)]);
 
     await handler(event, {} as never, () => {});
@@ -163,8 +165,21 @@ describe('BOOTSTRAP_REPO — happy path', () => {
     expect(projectConfig).toEqual(validProject.config);
   });
 
+  it('comments on the kickoff issue with a link to the new repo', async () => {
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123', issueNumber: 42 };
+    const event = makeEvent([makeRecord(workItem)]);
+
+    await handler(event, {} as never, () => {});
+
+    expect(mockGitHubMethods.addPRComment).toHaveBeenCalledOnce();
+    const [repo, issueNumber, body] = mockGitHubMethods.addPRComment.mock.calls[0]!;
+    expect(repo).toEqual({ owner: 'test-org', repo: 'orchestration-repo' });
+    expect(issueNumber).toBe(42);
+    expect(body).toContain('https://github.com/test-org/the-dark-tower');
+  });
+
   it('updates the project record with repoUrl and status OUTLINING', async () => {
-    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123', issueNumber: 42 };
     const event = makeEvent([makeRecord(workItem)]);
 
     await handler(event, {} as never, () => {});
@@ -177,7 +192,7 @@ describe('BOOTSTRAP_REPO — happy path', () => {
   });
 
   it('enqueues a GENERATE_OUTLINE work item', async () => {
-    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123', issueNumber: 42 };
     const event = makeEvent([makeRecord(workItem)]);
 
     await handler(event, {} as never, () => {});
@@ -192,7 +207,7 @@ describe('BOOTSTRAP_REPO — happy path', () => {
   });
 
   it('does not return batch failures on success', async () => {
-    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123', issueNumber: 42 };
     const event = makeEvent([makeRecord(workItem)]);
 
     const result = await handler(event, {} as never, () => {});
@@ -217,7 +232,7 @@ describe('name collision handling', () => {
         html_url: 'https://github.com/test-org/the-dark-tower-abcd',
       });
 
-    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123', issueNumber: 42 };
     const event = makeEvent([makeRecord(workItem)]);
 
     await handler(event, {} as never, () => {});
@@ -240,7 +255,7 @@ describe('name collision handling', () => {
       .mockRejectedValueOnce(collisionError)
       .mockResolvedValueOnce(retryRepo);
 
-    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123', issueNumber: 42 };
     const event = makeEvent([makeRecord(workItem)]);
 
     await handler(event, {} as never, () => {});
@@ -258,7 +273,7 @@ describe('name collision handling', () => {
     const networkError = Object.assign(new Error('Network failure'), { status: 500 });
     mockGitHubMethods.createRepo.mockRejectedValueOnce(networkError);
 
-    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123', issueNumber: 42 };
     const event = makeEvent([makeRecord(workItem, 'msg-net-fail')]);
 
     const result = await handler(event, {} as never, () => {});
@@ -276,7 +291,7 @@ describe('error handling', () => {
   it('returns batch failure when project is not found', async () => {
     mockProjectServiceMethods.get.mockResolvedValueOnce(undefined);
 
-    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-missing' };
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-missing', issueNumber: 42 };
     const event = makeEvent([makeRecord(workItem, 'msg-missing')]);
 
     const result = await handler(event, {} as never, () => {});
@@ -288,7 +303,7 @@ describe('error handling', () => {
   it('returns batch failure when DynamoDB get throws', async () => {
     mockProjectServiceMethods.get.mockRejectedValueOnce(new Error('DynamoDB error'));
 
-    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123', issueNumber: 42 };
     const event = makeEvent([makeRecord(workItem, 'msg-ddb-fail')]);
 
     const result = await handler(event, {} as never, () => {});
@@ -299,7 +314,7 @@ describe('error handling', () => {
   it('returns batch failure when createScaffold throws', async () => {
     mockGitHubMethods.createScaffold.mockRejectedValueOnce(new Error('Scaffold error'));
 
-    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123', issueNumber: 42 };
     const event = makeEvent([makeRecord(workItem, 'msg-scaffold-fail')]);
 
     const result = await handler(event, {} as never, () => {});
@@ -310,7 +325,7 @@ describe('error handling', () => {
   it('returns batch failure when updateRepo throws', async () => {
     mockProjectServiceMethods.updateRepo.mockRejectedValueOnce(new Error('DynamoDB update error'));
 
-    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123', issueNumber: 42 };
     const event = makeEvent([makeRecord(workItem, 'msg-update-fail')]);
 
     const result = await handler(event, {} as never, () => {});
@@ -322,7 +337,7 @@ describe('error handling', () => {
   it('returns batch failure when enqueue throws', async () => {
     vi.mocked(enqueue).mockRejectedValueOnce(new Error('SQS error'));
 
-    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123', issueNumber: 42 };
     const event = makeEvent([makeRecord(workItem, 'msg-enqueue-fail')]);
 
     const result = await handler(event, {} as never, () => {});
@@ -360,7 +375,7 @@ const seriesProject = {
 
 describe('BOOTSTRAP_REPO — series support', () => {
   it('does not call series reference methods for standalone projects', async () => {
-    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123', issueNumber: 42 };
     const event = makeEvent([makeRecord(workItem)]);
 
     await handler(event, {} as never, () => {});
@@ -377,7 +392,7 @@ describe('BOOTSTRAP_REPO — series support', () => {
       { name: 'continuity-state.json', path: 'notes/continuity-state.json', type: 'file' },
     ]);
 
-    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123', issueNumber: 42 };
     const event = makeEvent([makeRecord(workItem)]);
 
     await handler(event, {} as never, () => {});
@@ -400,7 +415,7 @@ describe('BOOTSTRAP_REPO — series support', () => {
     mockProjectServiceMethods.get.mockResolvedValueOnce(seriesProject);
     mockGitHubMethods.listDirectory.mockResolvedValueOnce([]);
 
-    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123', issueNumber: 42 };
     const event = makeEvent([makeRecord(workItem)]);
 
     await handler(event, {} as never, () => {});
@@ -430,7 +445,7 @@ describe('BOOTSTRAP_REPO — series support', () => {
     mockProjectServiceMethods.get.mockResolvedValueOnce(seriesProject);
     mockGitHubMethods.listDirectory.mockResolvedValueOnce([]);
 
-    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123', issueNumber: 42 };
     const event = makeEvent([makeRecord(workItem)]);
 
     await handler(event, {} as never, () => {});
@@ -456,7 +471,7 @@ describe('BOOTSTRAP_REPO — series support', () => {
       .mockRejectedValueOnce(new Error('Not found'));
     mockGitHubMethods.listDirectory.mockResolvedValueOnce([]);
 
-    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123', issueNumber: 42 };
     const event = makeEvent([makeRecord(workItem)]);
 
     // Should not throw — missing files are skipped
@@ -476,7 +491,7 @@ describe('BOOTSTRAP_REPO — series support', () => {
     mockProjectServiceMethods.get.mockResolvedValueOnce(seriesProject);
     mockGitHubMethods.listDirectory.mockRejectedValueOnce(new Error('Not found'));
 
-    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123', issueNumber: 42 };
     const event = makeEvent([makeRecord(workItem)]);
 
     // Should not throw — directory listing failure is non-fatal
@@ -505,7 +520,7 @@ describe('BOOTSTRAP_REPO — series support', () => {
       .mockResolvedValueOnce([]) // book-one notes
       .mockResolvedValueOnce([]); // book-two notes
 
-    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123' };
+    const workItem = { type: 'BOOTSTRAP_REPO' as const, projectId: 'proj-123', issueNumber: 42 };
     const event = makeEvent([makeRecord(workItem)]);
 
     await handler(event, {} as never, () => {});

@@ -80,6 +80,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
   await enqueue(config.SQS_QUEUE_URL_PREFIX, {
     type: 'BOOTSTRAP_REPO',
     projectId,
+    issueNumber,
   });
 
   // Update status to confirm the write succeeded

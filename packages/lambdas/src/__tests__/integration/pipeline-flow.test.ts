@@ -121,7 +121,7 @@ describe('Full pipeline flow (1-chapter project)', () => {
       updatedAt: new Date().toISOString(),
     });
 
-    await dispatch({ type: 'BOOTSTRAP_REPO', projectId: PROJECT_ID });
+    await dispatch({ type: 'BOOTSTRAP_REPO', projectId: PROJECT_ID, issueNumber: 1 });
 
     expect(pendingQueue).toHaveLength(1);
     expect((pendingQueue[0] as { type: string }).type).toBe('GENERATE_OUTLINE');

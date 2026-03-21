@@ -177,6 +177,7 @@ describe('BOOTSTRAP_PROJECT — happy path', () => {
     expect(enqueuedItem.type).toBe('BOOTSTRAP_REPO');
     if (enqueuedItem.type === 'BOOTSTRAP_REPO') {
       expect(enqueuedItem.projectId).toBe('proj-123');
+      expect(enqueuedItem.issueNumber).toBe(42);
     }
   });
 
