@@ -242,6 +242,72 @@ describe('GitHubClient.createScaffold', () => {
     expect(createTreeCall.tree).toHaveLength(11);
   });
 
+  it('retries getRef with backoff when repo is not ready (404)', async () => {
+    vi.useFakeTimers();
+    const notFoundError = new Error('Not Found') as Error & { status: number };
+    notFoundError.status = 404;
+
+    mockOctokit.git.getRef
+      .mockRejectedValueOnce(notFoundError)
+      .mockRejectedValueOnce(notFoundError)
+      .mockResolvedValueOnce({ data: { object: { sha: 'base-commit-sha' } } });
+
+    const promise = client.createScaffold(repo, projectConfig);
+
+    // Advance past the first retry delay (1s)
+    await vi.advanceTimersByTimeAsync(1000);
+    // Advance past the second retry delay (2s)
+    await vi.advanceTimersByTimeAsync(2000);
+
+    await promise;
+
+    expect(mockOctokit.git.getRef).toHaveBeenCalledTimes(3);
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      'github.createScaffold: repo not ready, retrying getRef',
+      expect.objectContaining({ attempt: 1, delayMs: 1000 }),
+    );
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      'github.createScaffold: repo not ready, retrying getRef',
+      expect.objectContaining({ attempt: 2, delayMs: 2000 }),
+    );
+    expect(mockOctokit.git.createTree).toHaveBeenCalled();
+
+    vi.useRealTimers();
+  });
+
+  it('throws after exhausting all getRef retry attempts', async () => {
+    vi.useFakeTimers();
+    const makeError = () => {
+      const e = new Error('Not Found') as Error & { status: number };
+      e.status = 404;
+      return e;
+    };
+
+    mockOctokit.git.getRef
+      .mockRejectedValueOnce(makeError())
+      .mockRejectedValueOnce(makeError())
+      .mockRejectedValueOnce(makeError())
+      .mockRejectedValueOnce(makeError());
+
+    // Capture the rejection immediately to prevent unhandled rejection warnings
+    let caughtError: unknown;
+    const promise = client.createScaffold(repo, projectConfig).catch((e) => { caughtError = e; });
+
+    // Advance through all retry delays: 1s + 2s + 4s
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(4000);
+
+    await promise;
+
+    expect(caughtError).toBeDefined();
+    expect((caughtError as Error).message).toBe('Not Found');
+    expect(mockOctokit.git.getRef).toHaveBeenCalledTimes(4);
+    expect(mockOctokit.git.createTree).not.toHaveBeenCalled();
+
+    vi.useRealTimers();
+  });
+
   it('includes publishing files with project-specific content', async () => {
     await client.createScaffold(repo, projectConfig);
 

@@ -98,12 +98,35 @@ export class GitHubClient {
     const log = correlationId ? this.logger.withCorrelationId(correlationId) : this.logger;
     log.info('github.createScaffold', { ...repo, title: projectConfig.title });
 
-    const { data: refData } = await this.octokit.git.getRef({
-      owner: repo.owner,
-      repo: repo.repo,
-      ref: 'heads/main',
-    });
-    const baseSha = refData.object.sha;
+    // GitHub's auto_init commit may not be immediately available after repo
+    // creation.  Retry the initial getRef with exponential back-off so the
+    // scaffold doesn't fail on a newly-created repo.
+    let baseSha: string;
+    const maxAttempts = 4;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const { data: refData } = await this.octokit.git.getRef({
+          owner: repo.owner,
+          repo: repo.repo,
+          ref: 'heads/main',
+        });
+        baseSha = refData.object.sha;
+        break;
+      } catch (err: unknown) {
+        const status = (err as { status?: number }).status;
+        if (status === 404 && attempt < maxAttempts) {
+          const delayMs = 1000 * 2 ** (attempt - 1); // 1s, 2s, 4s
+          log.warn('github.createScaffold: repo not ready, retrying getRef', {
+            attempt,
+            delayMs,
+          });
+          await new Promise((r) => setTimeout(r, delayMs));
+          continue;
+        }
+        throw err;
+      }
+    }
+    baseSha = baseSha!;
 
     const { data: commitData } = await this.octokit.git.getCommit({
       owner: repo.owner,
