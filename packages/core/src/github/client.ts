@@ -20,7 +20,6 @@ import type {
 import {
   STYLE_CSS,
   GENERATE_COVER_PY,
-  buildBookWorkflow,
   metadataYaml,
   kdpYaml,
   publishingGuide,
