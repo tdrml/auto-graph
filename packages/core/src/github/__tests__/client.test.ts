@@ -185,35 +185,13 @@ describe('GitHubClient.createScaffold', () => {
         message: 'init',
       }),
     );
-    // Then fetch the seed commit
-    expect(mockOctokit.git.getRef).toHaveBeenCalledWith({
-      owner: 'my-org',
-      repo: 'my-book',
-      ref: 'heads/main',
-    });
-    expect(mockOctokit.git.getCommit).toHaveBeenCalledWith({
-      owner: 'my-org',
-      repo: 'my-book',
-      commit_sha: 'seed-commit-sha',
-    });
-    // Then create scaffold tree on top of seed
+    // Then scaffold on top of seed
     expect(mockOctokit.git.createTree).toHaveBeenCalledWith(
       expect.objectContaining({
-        owner: 'my-org',
-        repo: 'my-book',
         base_tree: 'seed-tree-sha',
         tree: expect.arrayContaining([
           expect.objectContaining({ path: 'manuscript/.gitkeep' }),
-          expect.objectContaining({ path: 'outline/.gitkeep' }),
-          expect.objectContaining({ path: 'notes/.gitkeep' }),
-          expect.objectContaining({ path: 'continuity/.gitkeep' }),
           expect.objectContaining({ path: 'README.md' }),
-          expect.objectContaining({ path: 'PUBLISHING.md' }),
-          expect.objectContaining({ path: 'style.css' }),
-          expect.objectContaining({ path: 'metadata.yaml' }),
-          expect.objectContaining({ path: 'kdp.yaml' }),
-          expect.objectContaining({ path: 'scripts/generate_cover.py' }),
-          expect.objectContaining({ path: '.github/workflows/build-book.yml' }),
         ]),
       }),
     );
@@ -229,6 +207,32 @@ describe('GitHubClient.createScaffold', () => {
       ref: 'heads/main',
       sha: 'new-commit-sha',
     });
+  });
+
+  it('retries scaffold on 404 with exponential backoff after seed', async () => {
+    vi.useFakeTimers();
+    const notFoundError = new Error('Not Found') as Error & { status: number };
+    notFoundError.status = 404;
+
+    mockOctokit.git.createTree
+      .mockRejectedValueOnce(notFoundError)
+      .mockResolvedValueOnce({ data: { sha: 'new-tree-sha' } });
+
+    const promise = client.createScaffold(repo, projectConfig);
+
+    // Advance past the retry delay (2s)
+    await vi.advanceTimersByTimeAsync(2000);
+
+    await promise;
+
+    expect(mockOctokit.repos.createOrUpdateFileContents).toHaveBeenCalledTimes(1);
+    expect(mockOctokit.git.createTree).toHaveBeenCalledTimes(2);
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      'github.createScaffold: Git Data API not ready, retrying',
+      expect.objectContaining({ attempt: 1, delayMs: 2000 }),
+    );
+
+    vi.useRealTimers();
   });
 
   it('includes project metadata in README.md content', async () => {

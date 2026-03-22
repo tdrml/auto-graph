@@ -100,6 +100,7 @@ export class GitHubClient {
     // available.  The Git trees/commits endpoints return 409 "Git Repository
     // is empty" on repos with no commits, and auto_init suffers from
     // propagation delays that cause persistent 404s in Lambda.
+    log.info('github.createScaffold.seeding', { ...repo });
     await this.octokit.repos.createOrUpdateFileContents({
       owner: repo.owner,
       repo: repo.repo,
@@ -108,7 +109,34 @@ export class GitHubClient {
       content: Buffer.from('').toString('base64'),
     });
 
-    // Now fetch the seed commit so we can build on top of it
+    // The Git Data API write endpoints (createTree) may still 404 briefly
+    // after the Contents API seed commit.  Retry with exponential back-off.
+    const maxAttempts = 5;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        await this.doScaffold(repo, projectConfig, log);
+        return;
+      } catch (err: unknown) {
+        const status = (err as { status?: number }).status;
+        if (status === 404 && attempt < maxAttempts) {
+          const delayMs = 2000 * 2 ** (attempt - 1); // 2s, 4s, 8s, 16s
+          log.warn('github.createScaffold: Git Data API not ready, retrying', {
+            attempt,
+            delayMs,
+          });
+          await new Promise((r) => setTimeout(r, delayMs));
+          continue;
+        }
+        throw err;
+      }
+    }
+  }
+
+  private async doScaffold(
+    repo: RepoRef,
+    projectConfig: ProjectConfig,
+    log: Logger,
+  ): Promise<void> {
     const { data: refData } = await this.octokit.git.getRef({
       owner: repo.owner,
       repo: repo.repo,
