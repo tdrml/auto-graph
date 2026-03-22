@@ -96,61 +96,6 @@ export class GitHubClient {
     const log = correlationId ? this.logger.withCorrelationId(correlationId) : this.logger;
     log.info('github.createScaffold', { ...repo, title: projectConfig.title });
 
-    // Seed the empty repo via the Contents API so the Git Data API becomes
-    // available.  The Git trees/commits endpoints return 409 "Git Repository
-    // is empty" on repos with no commits, and auto_init suffers from
-    // propagation delays that cause persistent 404s in Lambda.
-    log.info('github.createScaffold.seeding', { ...repo });
-    await this.octokit.repos.createOrUpdateFileContents({
-      owner: repo.owner,
-      repo: repo.repo,
-      path: '.gitkeep',
-      message: 'init',
-      content: Buffer.from('').toString('base64'),
-    });
-
-    // The Git Data API write endpoints (createTree) may still 404 briefly
-    // after the Contents API seed commit.  Retry with exponential back-off.
-    const maxAttempts = 5;
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      try {
-        await this.doScaffold(repo, projectConfig, log);
-        return;
-      } catch (err: unknown) {
-        const status = (err as { status?: number }).status;
-        if (status === 404 && attempt < maxAttempts) {
-          const delayMs = 2000 * 2 ** (attempt - 1); // 2s, 4s, 8s, 16s
-          log.warn('github.createScaffold: Git Data API not ready, retrying', {
-            attempt,
-            delayMs,
-          });
-          await new Promise((r) => setTimeout(r, delayMs));
-          continue;
-        }
-        throw err;
-      }
-    }
-  }
-
-  private async doScaffold(
-    repo: RepoRef,
-    projectConfig: ProjectConfig,
-    log: Logger,
-  ): Promise<void> {
-    const { data: refData } = await this.octokit.git.getRef({
-      owner: repo.owner,
-      repo: repo.repo,
-      ref: 'heads/main',
-    });
-    const baseSha = refData.object.sha;
-
-    const { data: commitData } = await this.octokit.git.getCommit({
-      owner: repo.owner,
-      repo: repo.repo,
-      commit_sha: baseSha,
-    });
-    const baseTreeSha = commitData.tree.sha;
-
     const readmeContent = [
       `# ${projectConfig.title}`,
       '',
@@ -169,39 +114,31 @@ export class GitHubClient {
       repoName,
     };
 
-    const { data: treeData } = await this.octokit.git.createTree({
-      owner: repo.owner,
-      repo: repo.repo,
-      base_tree: baseTreeSha,
-      tree: [
-        { path: 'manuscript/.gitkeep', mode: '100644', type: 'blob', content: '' },
-        { path: 'outline/.gitkeep', mode: '100644', type: 'blob', content: '' },
-        { path: 'notes/.gitkeep', mode: '100644', type: 'blob', content: '' },
-        { path: 'continuity/.gitkeep', mode: '100644', type: 'blob', content: '' },
-        { path: 'README.md', mode: '100644', type: 'blob', content: readmeContent },
-        { path: 'PUBLISHING.md', mode: '100644', type: 'blob', content: publishingGuide(bookMeta) },
-        { path: 'style.css', mode: '100644', type: 'blob', content: STYLE_CSS },
-        { path: 'metadata.yaml', mode: '100644', type: 'blob', content: metadataYaml(bookMeta) },
-        { path: 'kdp.yaml', mode: '100644', type: 'blob', content: kdpYaml(bookMeta) },
-        { path: 'scripts/generate_cover.py', mode: '100755', type: 'blob', content: GENERATE_COVER_PY },
-        { path: '.github/workflows/build-book.yml', mode: '100644', type: 'blob', content: buildBookWorkflow(repoName, false) },
-      ],
-    });
+    // Use the Contents API exclusively — the Git Data API (createTree)
+    // returns persistent 404s from Lambda on newly created repos.
+    const files: Array<{ path: string; content: string }> = [
+      { path: 'manuscript/.gitkeep', content: '' },
+      { path: 'outline/.gitkeep', content: '' },
+      { path: 'notes/.gitkeep', content: '' },
+      { path: 'continuity/.gitkeep', content: '' },
+      { path: 'README.md', content: readmeContent },
+      { path: 'PUBLISHING.md', content: publishingGuide(bookMeta) },
+      { path: 'style.css', content: STYLE_CSS },
+      { path: 'metadata.yaml', content: metadataYaml(bookMeta) },
+      { path: 'kdp.yaml', content: kdpYaml(bookMeta) },
+      { path: 'scripts/generate_cover.py', content: GENERATE_COVER_PY },
+      { path: '.github/workflows/build-book.yml', content: buildBookWorkflow(repoName, false) },
+    ];
 
-    const { data: newCommit } = await this.octokit.git.createCommit({
-      owner: repo.owner,
-      repo: repo.repo,
-      message: `scaffold: initialize project structure for ${projectConfig.title}`,
-      tree: treeData.sha,
-      parents: [baseSha],
-    });
-
-    await this.octokit.git.updateRef({
-      owner: repo.owner,
-      repo: repo.repo,
-      ref: 'heads/main',
-      sha: newCommit.sha,
-    });
+    for (const file of files) {
+      await this.octokit.repos.createOrUpdateFileContents({
+        owner: repo.owner,
+        repo: repo.repo,
+        path: file.path,
+        message: `scaffold: add ${file.path}`,
+        content: Buffer.from(file.content).toString('base64'),
+      });
+    }
 
     log.info('github.createScaffold.done', { ...repo });
   }

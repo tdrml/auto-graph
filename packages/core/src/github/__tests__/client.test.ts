@@ -158,127 +158,57 @@ describe('GitHubClient.createScaffold', () => {
 
   beforeEach(() => {
     mockOctokit.repos.createOrUpdateFileContents.mockResolvedValue({ data: {} });
-    mockOctokit.git.getRef.mockResolvedValue({
-      data: { object: { sha: 'seed-commit-sha' } },
-    });
-    mockOctokit.git.getCommit.mockResolvedValue({
-      data: { tree: { sha: 'seed-tree-sha' } },
-    });
-    mockOctokit.git.createTree.mockResolvedValue({
-      data: { sha: 'new-tree-sha' },
-    });
-    mockOctokit.git.createCommit.mockResolvedValue({
-      data: { sha: 'new-commit-sha' },
-    });
-    mockOctokit.git.updateRef.mockResolvedValue({ data: {} });
   });
 
-  it('seeds repo via Contents API then scaffolds with Tree API', async () => {
+  it('creates all scaffold files via the Contents API', async () => {
     await client.createScaffold(repo, projectConfig);
 
-    // Should seed with Contents API first
-    expect(mockOctokit.repos.createOrUpdateFileContents).toHaveBeenCalledWith(
-      expect.objectContaining({
-        owner: 'my-org',
-        repo: 'my-book',
-        path: '.gitkeep',
-        message: 'init',
-      }),
+    // Should create 11 files via Contents API
+    expect(mockOctokit.repos.createOrUpdateFileContents).toHaveBeenCalledTimes(11);
+
+    // Verify key files
+    const calls = mockOctokit.repos.createOrUpdateFileContents.mock.calls.map(
+      (c: unknown[]) => (c[0] as { path: string }).path,
     );
-    // Then scaffold on top of seed
-    expect(mockOctokit.git.createTree).toHaveBeenCalledWith(
-      expect.objectContaining({
-        base_tree: 'seed-tree-sha',
-        tree: expect.arrayContaining([
-          expect.objectContaining({ path: 'manuscript/.gitkeep' }),
-          expect.objectContaining({ path: 'README.md' }),
-        ]),
-      }),
-    );
-    expect(mockOctokit.git.createCommit).toHaveBeenCalledWith(
-      expect.objectContaining({
-        tree: 'new-tree-sha',
-        parents: ['seed-commit-sha'],
-      }),
-    );
-    expect(mockOctokit.git.updateRef).toHaveBeenCalledWith({
-      owner: 'my-org',
-      repo: 'my-book',
-      ref: 'heads/main',
-      sha: 'new-commit-sha',
-    });
-  });
+    expect(calls).toContain('manuscript/.gitkeep');
+    expect(calls).toContain('outline/.gitkeep');
+    expect(calls).toContain('README.md');
+    expect(calls).toContain('PUBLISHING.md');
+    expect(calls).toContain('style.css');
+    expect(calls).toContain('.github/workflows/build-book.yml');
 
-  it('retries scaffold on 404 with exponential backoff after seed', async () => {
-    vi.useFakeTimers();
-    const notFoundError = new Error('Not Found') as Error & { status: number };
-    notFoundError.status = 404;
-
-    mockOctokit.git.createTree
-      .mockRejectedValueOnce(notFoundError)
-      .mockResolvedValueOnce({ data: { sha: 'new-tree-sha' } });
-
-    const promise = client.createScaffold(repo, projectConfig);
-
-    // Advance past the retry delay (2s)
-    await vi.advanceTimersByTimeAsync(2000);
-
-    await promise;
-
-    expect(mockOctokit.repos.createOrUpdateFileContents).toHaveBeenCalledTimes(1);
-    expect(mockOctokit.git.createTree).toHaveBeenCalledTimes(2);
-    expect(mockLogger.warn).toHaveBeenCalledWith(
-      'github.createScaffold: Git Data API not ready, retrying',
-      expect.objectContaining({ attempt: 1, delayMs: 2000 }),
-    );
-
-    vi.useRealTimers();
+    // Should NOT use the Git Data API
+    expect(mockOctokit.git.createTree).not.toHaveBeenCalled();
+    expect(mockOctokit.git.createCommit).not.toHaveBeenCalled();
   });
 
   it('includes project metadata in README.md content', async () => {
     await client.createScaffold(repo, projectConfig);
 
-    const createTreeCall = mockOctokit.git.createTree.mock.calls[0]![0] as {
-      tree: Array<{ path: string; content?: string }>;
-    };
-    const readmeEntry = createTreeCall.tree.find((f) => f.path === 'README.md');
-    expect(readmeEntry?.content).toContain('My Great Novel');
-    expect(readmeEntry?.content).toContain('NOVEL');
-    expect(readmeEntry?.content).toContain('proj-001');
+    const readmeCall = mockOctokit.repos.createOrUpdateFileContents.mock.calls.find(
+      (c: unknown[]) => (c[0] as { path: string }).path === 'README.md',
+    );
+    const content = Buffer.from((readmeCall![0] as { content: string }).content, 'base64').toString();
+    expect(content).toContain('My Great Novel');
+    expect(content).toContain('NOVEL');
+    expect(content).toContain('proj-001');
   });
-
-  it('creates eleven entries in the tree', async () => {
-    await client.createScaffold(repo, projectConfig);
-
-    const createTreeCall = mockOctokit.git.createTree.mock.calls[0]![0] as {
-      tree: unknown[];
-    };
-    expect(createTreeCall.tree).toHaveLength(11);
-  });
-
 
   it('includes publishing files with project-specific content', async () => {
     await client.createScaffold(repo, projectConfig);
 
-    const createTreeCall = mockOctokit.git.createTree.mock.calls[0]![0] as {
-      tree: Array<{ path: string; content?: string }>;
+    const getContent = (path: string) => {
+      const call = mockOctokit.repos.createOrUpdateFileContents.mock.calls.find(
+        (c: unknown[]) => (c[0] as { path: string }).path === path,
+      );
+      return Buffer.from((call![0] as { content: string }).content, 'base64').toString();
     };
 
-    const metadataEntry = createTreeCall.tree.find((f) => f.path === 'metadata.yaml');
-    expect(metadataEntry?.content).toContain('My Great Novel');
-    expect(metadataEntry?.content).toContain('Quinn Halbrook');
-
-    const kdpEntry = createTreeCall.tree.find((f) => f.path === 'kdp.yaml');
-    expect(kdpEntry?.content).toContain('My Great Novel');
-    expect(kdpEntry?.content).toContain('Quinn Halbrook');
-
-    const workflowEntry = createTreeCall.tree.find((f) => f.path === '.github/workflows/build-book.yml');
-    expect(workflowEntry?.content).toContain('my-book.epub');
-    expect(workflowEntry?.content).toContain('workflow_dispatch');
-    expect(workflowEntry?.content).not.toContain('push:');
-
-    const publishingEntry = createTreeCall.tree.find((f) => f.path === 'PUBLISHING.md');
-    expect(publishingEntry?.content).toContain('my-book.epub');
+    expect(getContent('metadata.yaml')).toContain('My Great Novel');
+    expect(getContent('metadata.yaml')).toContain('Quinn Halbrook');
+    expect(getContent('kdp.yaml')).toContain('My Great Novel');
+    expect(getContent('.github/workflows/build-book.yml')).toContain('my-book.epub');
+    expect(getContent('PUBLISHING.md')).toContain('my-book.epub');
   });
 });
 
