@@ -98,25 +98,19 @@ export class GitHubClient {
     const log = correlationId ? this.logger.withCorrelationId(correlationId) : this.logger;
     log.info('github.createScaffold', { ...repo, title: projectConfig.title });
 
-    // GitHub's auto_init commit may not be immediately available after repo
-    // creation.  Retry the initial getRef with exponential back-off so the
-    // scaffold doesn't fail on a newly-created repo.
-    let baseSha: string;
-    const maxAttempts = 4;
+    // GitHub's Git Data API (especially writes like createTree) may return 404
+    // on a newly-created repo while auto_init is still propagating.  Retry the
+    // entire scaffold operation with exponential back-off.
+    const maxAttempts = 5;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        const { data: refData } = await this.octokit.git.getRef({
-          owner: repo.owner,
-          repo: repo.repo,
-          ref: 'heads/main',
-        });
-        baseSha = refData.object.sha;
-        break;
+        await this.doScaffold(repo, projectConfig, log);
+        return;
       } catch (err: unknown) {
         const status = (err as { status?: number }).status;
         if (status === 404 && attempt < maxAttempts) {
-          const delayMs = 1000 * 2 ** (attempt - 1); // 1s, 2s, 4s
-          log.warn('github.createScaffold: repo not ready, retrying getRef', {
+          const delayMs = 1000 * 2 ** (attempt - 1); // 1s, 2s, 4s, 8s
+          log.warn('github.createScaffold: repo not ready, retrying', {
             attempt,
             delayMs,
           });
@@ -126,7 +120,19 @@ export class GitHubClient {
         throw err;
       }
     }
-    baseSha = baseSha!;
+  }
+
+  private async doScaffold(
+    repo: RepoRef,
+    projectConfig: ProjectConfig,
+    log: Logger,
+  ): Promise<void> {
+    const { data: refData } = await this.octokit.git.getRef({
+      owner: repo.owner,
+      repo: repo.repo,
+      ref: 'heads/main',
+    });
+    const baseSha = refData.object.sha;
 
     const { data: commitData } = await this.octokit.git.getCommit({
       owner: repo.owner,
