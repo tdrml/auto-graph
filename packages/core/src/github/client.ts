@@ -127,7 +127,6 @@ export class GitHubClient {
       { path: 'metadata.yaml', content: metadataYaml(bookMeta) },
       { path: 'kdp.yaml', content: kdpYaml(bookMeta) },
       { path: 'scripts/generate_cover.py', content: GENERATE_COVER_PY },
-      { path: '.github/workflows/build-book.yml', content: buildBookWorkflow(repoName, false) },
     ];
 
     for (const file of files) {

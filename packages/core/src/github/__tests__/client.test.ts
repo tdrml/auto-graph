@@ -163,10 +163,10 @@ describe('GitHubClient.createScaffold', () => {
   it('creates all scaffold files via the Contents API', async () => {
     await client.createScaffold(repo, projectConfig);
 
-    // Should create 11 files via Contents API
-    expect(mockOctokit.repos.createOrUpdateFileContents).toHaveBeenCalledTimes(11);
+    // Should create 10 files via Contents API (workflow file excluded —
+    // the Contents API requires the 'workflow' OAuth scope for .github/workflows/)
+    expect(mockOctokit.repos.createOrUpdateFileContents).toHaveBeenCalledTimes(10);
 
-    // Verify key files
     const calls = mockOctokit.repos.createOrUpdateFileContents.mock.calls.map(
       (c: unknown[]) => (c[0] as { path: string }).path,
     );
@@ -175,7 +175,7 @@ describe('GitHubClient.createScaffold', () => {
     expect(calls).toContain('README.md');
     expect(calls).toContain('PUBLISHING.md');
     expect(calls).toContain('style.css');
-    expect(calls).toContain('.github/workflows/build-book.yml');
+    expect(calls).not.toContain('.github/workflows/build-book.yml');
 
     // Should NOT use the Git Data API
     expect(mockOctokit.git.createTree).not.toHaveBeenCalled();
@@ -207,7 +207,6 @@ describe('GitHubClient.createScaffold', () => {
     expect(getContent('metadata.yaml')).toContain('My Great Novel');
     expect(getContent('metadata.yaml')).toContain('Quinn Halbrook');
     expect(getContent('kdp.yaml')).toContain('My Great Novel');
-    expect(getContent('.github/workflows/build-book.yml')).toContain('my-book.epub');
     expect(getContent('PUBLISHING.md')).toContain('my-book.epub');
   });
 });
