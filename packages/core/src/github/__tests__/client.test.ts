@@ -87,7 +87,6 @@ describe('GitHubClient.createRepo', () => {
       name: 'my-book',
       description: 'A novel',
       private: true,
-      auto_init: true,
     });
     expect(result.full_name).toBe('my-org/my-book');
     expect(result.html_url).toBe('https://github.com/my-org/my-book');
@@ -114,7 +113,6 @@ describe('GitHubClient.createRepo', () => {
       name: 'my-book',
       description: 'A novel',
       private: true,
-      auto_init: true,
     });
     expect(result.full_name).toBe('my-user/my-book');
   });
@@ -159,39 +157,24 @@ describe('GitHubClient.createScaffold', () => {
   };
 
   beforeEach(() => {
-    mockOctokit.git.getRef.mockResolvedValue({
-      data: { object: { sha: 'base-commit-sha' } },
-    });
-    mockOctokit.git.getCommit.mockResolvedValue({
-      data: { tree: { sha: 'base-tree-sha' } },
-    });
     mockOctokit.git.createTree.mockResolvedValue({
       data: { sha: 'new-tree-sha' },
     });
     mockOctokit.git.createCommit.mockResolvedValue({
       data: { sha: 'new-commit-sha' },
     });
-    mockOctokit.git.updateRef.mockResolvedValue({ data: {} });
+    mockOctokit.git.createRef.mockResolvedValue({ data: {} });
   });
 
-  it('uses the Trees API to create all files in a single commit', async () => {
+  it('creates tree, root commit, and ref on an empty repo', async () => {
     await client.createScaffold(repo, projectConfig);
 
-    expect(mockOctokit.git.getRef).toHaveBeenCalledWith({
-      owner: 'my-org',
-      repo: 'my-book',
-      ref: 'heads/main',
-    });
-    expect(mockOctokit.git.getCommit).toHaveBeenCalledWith({
-      owner: 'my-org',
-      repo: 'my-book',
-      commit_sha: 'base-commit-sha',
-    });
+    expect(mockOctokit.git.getRef).not.toHaveBeenCalled();
+    expect(mockOctokit.git.getCommit).not.toHaveBeenCalled();
     expect(mockOctokit.git.createTree).toHaveBeenCalledWith(
       expect.objectContaining({
         owner: 'my-org',
         repo: 'my-book',
-        base_tree: 'base-tree-sha',
         tree: expect.arrayContaining([
           expect.objectContaining({ path: 'manuscript/.gitkeep' }),
           expect.objectContaining({ path: 'outline/.gitkeep' }),
@@ -207,16 +190,21 @@ describe('GitHubClient.createScaffold', () => {
         ]),
       }),
     );
+    // No base_tree should be passed
+    const createTreeCall = mockOctokit.git.createTree.mock.calls[0]![0] as Record<string, unknown>;
+    expect(createTreeCall['base_tree']).toBeUndefined();
     expect(mockOctokit.git.createCommit).toHaveBeenCalledWith(
       expect.objectContaining({
         tree: 'new-tree-sha',
-        parents: ['base-commit-sha'],
       }),
     );
-    expect(mockOctokit.git.updateRef).toHaveBeenCalledWith({
+    // Root commit has no parents
+    const createCommitCall = mockOctokit.git.createCommit.mock.calls[0]![0] as Record<string, unknown>;
+    expect(createCommitCall['parents']).toBeUndefined();
+    expect(mockOctokit.git.createRef).toHaveBeenCalledWith({
       owner: 'my-org',
       repo: 'my-book',
-      ref: 'heads/main',
+      ref: 'refs/heads/main',
       sha: 'new-commit-sha',
     });
   });
@@ -242,68 +230,6 @@ describe('GitHubClient.createScaffold', () => {
     expect(createTreeCall.tree).toHaveLength(11);
   });
 
-  it('retries on 404 from createTree with backoff', async () => {
-    vi.useFakeTimers();
-    const notFoundError = new Error('Not Found') as Error & { status: number };
-    notFoundError.status = 404;
-
-    mockOctokit.git.createTree
-      .mockRejectedValueOnce(notFoundError)
-      .mockRejectedValueOnce(notFoundError)
-      .mockResolvedValueOnce({ data: { sha: 'new-tree-sha' } });
-
-    const promise = client.createScaffold(repo, projectConfig);
-
-    // Advance past the first retry delay (1s)
-    await vi.advanceTimersByTimeAsync(1000);
-    // Advance past the second retry delay (2s)
-    await vi.advanceTimersByTimeAsync(2000);
-
-    await promise;
-
-    expect(mockOctokit.git.createTree).toHaveBeenCalledTimes(3);
-    expect(mockOctokit.git.getRef).toHaveBeenCalledTimes(3);
-    expect(mockLogger.warn).toHaveBeenCalledWith(
-      'github.createScaffold: repo not ready, retrying',
-      expect.objectContaining({ attempt: 1, delayMs: 1000 }),
-    );
-    expect(mockLogger.warn).toHaveBeenCalledWith(
-      'github.createScaffold: repo not ready, retrying',
-      expect.objectContaining({ attempt: 2, delayMs: 2000 }),
-    );
-
-    vi.useRealTimers();
-  });
-
-  it('throws after exhausting all scaffold retry attempts', async () => {
-    vi.useFakeTimers();
-    const makeError = () => {
-      const e = new Error('Not Found') as Error & { status: number };
-      e.status = 404;
-      return e;
-    };
-
-    mockOctokit.git.createTree.mockRejectedValue(makeError());
-
-    // Capture the rejection immediately to prevent unhandled rejection warnings
-    let caughtError: unknown;
-    const promise = client.createScaffold(repo, projectConfig).catch((e) => { caughtError = e; });
-
-    // Advance through all retry delays: 1s + 2s + 4s + 8s
-    await vi.advanceTimersByTimeAsync(1000);
-    await vi.advanceTimersByTimeAsync(2000);
-    await vi.advanceTimersByTimeAsync(4000);
-    await vi.advanceTimersByTimeAsync(8000);
-
-    await promise;
-
-    expect(caughtError).toBeDefined();
-    expect((caughtError as Error).message).toBe('Not Found');
-    expect(mockOctokit.git.createTree).toHaveBeenCalledTimes(5);
-    expect(mockOctokit.git.createCommit).not.toHaveBeenCalled();
-
-    vi.useRealTimers();
-  });
 
   it('includes publishing files with project-specific content', async () => {
     await client.createScaffold(repo, projectConfig);

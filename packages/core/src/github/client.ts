@@ -56,7 +56,6 @@ export class GitHubClient {
         name,
         description,
         private: true,
-        auto_init: true,
       }));
     } catch (err: unknown) {
       const status = (err as { status?: number }).status;
@@ -66,7 +65,6 @@ export class GitHubClient {
         name,
         description,
         private: true,
-        auto_init: true,
       }));
     }
 
@@ -98,49 +96,6 @@ export class GitHubClient {
     const log = correlationId ? this.logger.withCorrelationId(correlationId) : this.logger;
     log.info('github.createScaffold', { ...repo, title: projectConfig.title });
 
-    // GitHub's Git Data API (especially writes like createTree) may return 404
-    // on a newly-created repo while auto_init is still propagating.  Retry the
-    // entire scaffold operation with exponential back-off.
-    const maxAttempts = 5;
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      try {
-        await this.doScaffold(repo, projectConfig, log);
-        return;
-      } catch (err: unknown) {
-        const status = (err as { status?: number }).status;
-        if (status === 404 && attempt < maxAttempts) {
-          const delayMs = 1000 * 2 ** (attempt - 1); // 1s, 2s, 4s, 8s
-          log.warn('github.createScaffold: repo not ready, retrying', {
-            attempt,
-            delayMs,
-          });
-          await new Promise((r) => setTimeout(r, delayMs));
-          continue;
-        }
-        throw err;
-      }
-    }
-  }
-
-  private async doScaffold(
-    repo: RepoRef,
-    projectConfig: ProjectConfig,
-    log: Logger,
-  ): Promise<void> {
-    const { data: refData } = await this.octokit.git.getRef({
-      owner: repo.owner,
-      repo: repo.repo,
-      ref: 'heads/main',
-    });
-    const baseSha = refData.object.sha;
-
-    const { data: commitData } = await this.octokit.git.getCommit({
-      owner: repo.owner,
-      repo: repo.repo,
-      commit_sha: baseSha,
-    });
-    const baseTreeSha = commitData.tree.sha;
-
     const readmeContent = [
       `# ${projectConfig.title}`,
       '',
@@ -159,10 +114,11 @@ export class GitHubClient {
       repoName,
     };
 
+    // Create tree from scratch (no base_tree) since the repo is empty
+    // (created without auto_init to avoid Git Data API propagation delays).
     const { data: treeData } = await this.octokit.git.createTree({
       owner: repo.owner,
       repo: repo.repo,
-      base_tree: baseTreeSha,
       tree: [
         { path: 'manuscript/.gitkeep', mode: '100644', type: 'blob', content: '' },
         { path: 'outline/.gitkeep', mode: '100644', type: 'blob', content: '' },
@@ -178,18 +134,19 @@ export class GitHubClient {
       ],
     });
 
+    // Create initial commit with no parents (root commit)
     const { data: newCommit } = await this.octokit.git.createCommit({
       owner: repo.owner,
       repo: repo.repo,
       message: `scaffold: initialize project structure for ${projectConfig.title}`,
       tree: treeData.sha,
-      parents: [baseSha],
     });
 
-    await this.octokit.git.updateRef({
+    // Create the main branch pointing to our initial commit
+    await this.octokit.git.createRef({
       owner: repo.owner,
       repo: repo.repo,
-      ref: 'heads/main',
+      ref: 'refs/heads/main',
       sha: newCommit.sha,
     });
 
