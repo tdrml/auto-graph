@@ -96,6 +96,33 @@ export class GitHubClient {
     const log = correlationId ? this.logger.withCorrelationId(correlationId) : this.logger;
     log.info('github.createScaffold', { ...repo, title: projectConfig.title });
 
+    // Seed the empty repo via the Contents API so the Git Data API becomes
+    // available.  The Git trees/commits endpoints return 409 "Git Repository
+    // is empty" on repos with no commits, and auto_init suffers from
+    // propagation delays that cause persistent 404s in Lambda.
+    await this.octokit.repos.createOrUpdateFileContents({
+      owner: repo.owner,
+      repo: repo.repo,
+      path: '.gitkeep',
+      message: 'init',
+      content: Buffer.from('').toString('base64'),
+    });
+
+    // Now fetch the seed commit so we can build on top of it
+    const { data: refData } = await this.octokit.git.getRef({
+      owner: repo.owner,
+      repo: repo.repo,
+      ref: 'heads/main',
+    });
+    const baseSha = refData.object.sha;
+
+    const { data: commitData } = await this.octokit.git.getCommit({
+      owner: repo.owner,
+      repo: repo.repo,
+      commit_sha: baseSha,
+    });
+    const baseTreeSha = commitData.tree.sha;
+
     const readmeContent = [
       `# ${projectConfig.title}`,
       '',
@@ -114,11 +141,10 @@ export class GitHubClient {
       repoName,
     };
 
-    // Create tree from scratch (no base_tree) since the repo is empty
-    // (created without auto_init to avoid Git Data API propagation delays).
     const { data: treeData } = await this.octokit.git.createTree({
       owner: repo.owner,
       repo: repo.repo,
+      base_tree: baseTreeSha,
       tree: [
         { path: 'manuscript/.gitkeep', mode: '100644', type: 'blob', content: '' },
         { path: 'outline/.gitkeep', mode: '100644', type: 'blob', content: '' },
@@ -134,19 +160,18 @@ export class GitHubClient {
       ],
     });
 
-    // Create initial commit with no parents (root commit)
     const { data: newCommit } = await this.octokit.git.createCommit({
       owner: repo.owner,
       repo: repo.repo,
       message: `scaffold: initialize project structure for ${projectConfig.title}`,
       tree: treeData.sha,
+      parents: [baseSha],
     });
 
-    // Create the main branch pointing to our initial commit
-    await this.octokit.git.createRef({
+    await this.octokit.git.updateRef({
       owner: repo.owner,
       repo: repo.repo,
-      ref: 'refs/heads/main',
+      ref: 'heads/main',
       sha: newCommit.sha,
     });
 

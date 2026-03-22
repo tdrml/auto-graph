@@ -157,24 +157,51 @@ describe('GitHubClient.createScaffold', () => {
   };
 
   beforeEach(() => {
+    mockOctokit.repos.createOrUpdateFileContents.mockResolvedValue({ data: {} });
+    mockOctokit.git.getRef.mockResolvedValue({
+      data: { object: { sha: 'seed-commit-sha' } },
+    });
+    mockOctokit.git.getCommit.mockResolvedValue({
+      data: { tree: { sha: 'seed-tree-sha' } },
+    });
     mockOctokit.git.createTree.mockResolvedValue({
       data: { sha: 'new-tree-sha' },
     });
     mockOctokit.git.createCommit.mockResolvedValue({
       data: { sha: 'new-commit-sha' },
     });
-    mockOctokit.git.createRef.mockResolvedValue({ data: {} });
+    mockOctokit.git.updateRef.mockResolvedValue({ data: {} });
   });
 
-  it('creates tree, root commit, and ref on an empty repo', async () => {
+  it('seeds repo via Contents API then scaffolds with Tree API', async () => {
     await client.createScaffold(repo, projectConfig);
 
-    expect(mockOctokit.git.getRef).not.toHaveBeenCalled();
-    expect(mockOctokit.git.getCommit).not.toHaveBeenCalled();
+    // Should seed with Contents API first
+    expect(mockOctokit.repos.createOrUpdateFileContents).toHaveBeenCalledWith(
+      expect.objectContaining({
+        owner: 'my-org',
+        repo: 'my-book',
+        path: '.gitkeep',
+        message: 'init',
+      }),
+    );
+    // Then fetch the seed commit
+    expect(mockOctokit.git.getRef).toHaveBeenCalledWith({
+      owner: 'my-org',
+      repo: 'my-book',
+      ref: 'heads/main',
+    });
+    expect(mockOctokit.git.getCommit).toHaveBeenCalledWith({
+      owner: 'my-org',
+      repo: 'my-book',
+      commit_sha: 'seed-commit-sha',
+    });
+    // Then create scaffold tree on top of seed
     expect(mockOctokit.git.createTree).toHaveBeenCalledWith(
       expect.objectContaining({
         owner: 'my-org',
         repo: 'my-book',
+        base_tree: 'seed-tree-sha',
         tree: expect.arrayContaining([
           expect.objectContaining({ path: 'manuscript/.gitkeep' }),
           expect.objectContaining({ path: 'outline/.gitkeep' }),
@@ -190,21 +217,16 @@ describe('GitHubClient.createScaffold', () => {
         ]),
       }),
     );
-    // No base_tree should be passed
-    const createTreeCall = mockOctokit.git.createTree.mock.calls[0]![0] as Record<string, unknown>;
-    expect(createTreeCall['base_tree']).toBeUndefined();
     expect(mockOctokit.git.createCommit).toHaveBeenCalledWith(
       expect.objectContaining({
         tree: 'new-tree-sha',
+        parents: ['seed-commit-sha'],
       }),
     );
-    // Root commit has no parents
-    const createCommitCall = mockOctokit.git.createCommit.mock.calls[0]![0] as Record<string, unknown>;
-    expect(createCommitCall['parents']).toBeUndefined();
-    expect(mockOctokit.git.createRef).toHaveBeenCalledWith({
+    expect(mockOctokit.git.updateRef).toHaveBeenCalledWith({
       owner: 'my-org',
       repo: 'my-book',
-      ref: 'refs/heads/main',
+      ref: 'heads/main',
       sha: 'new-commit-sha',
     });
   });
