@@ -20,6 +20,7 @@ import type {
 import {
   STYLE_CSS,
   GENERATE_COVER_PY,
+  generateAudiobookPy,
   metadataYaml,
   kdpYaml,
   publishingGuide,
@@ -126,6 +127,7 @@ export class GitHubClient {
       { path: 'metadata.yaml', content: metadataYaml(bookMeta) },
       { path: 'kdp.yaml', content: kdpYaml(bookMeta) },
       { path: 'scripts/generate_cover.py', content: GENERATE_COVER_PY },
+      { path: 'scripts/generate_audiobook.py', content: generateAudiobookPy(projectConfig.genre) },
     ];
 
     for (const file of files) {

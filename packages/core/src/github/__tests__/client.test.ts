@@ -163,9 +163,9 @@ describe('GitHubClient.createScaffold', () => {
   it('creates all scaffold files via the Contents API', async () => {
     await client.createScaffold(repo, projectConfig);
 
-    // Should create 10 files via Contents API (workflow file excluded —
+    // Should create 11 files via Contents API (workflow file excluded —
     // the Contents API requires the 'workflow' OAuth scope for .github/workflows/)
-    expect(mockOctokit.repos.createOrUpdateFileContents).toHaveBeenCalledTimes(10);
+    expect(mockOctokit.repos.createOrUpdateFileContents).toHaveBeenCalledTimes(11);
 
     const calls = mockOctokit.repos.createOrUpdateFileContents.mock.calls.map(
       (c: unknown[]) => (c[0] as { path: string }).path,
