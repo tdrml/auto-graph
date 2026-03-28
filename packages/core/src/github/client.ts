@@ -10,6 +10,7 @@ import type {
   IssueUpdate,
   MergeMethod,
   MergeResult,
+  PRComment,
   PRFile,
   PRResult,
   PRReview,
@@ -487,6 +488,26 @@ export class GitHubClient {
       body: review.body,
       submitted_at: review.submitted_at ?? null,
       user: review.user ? { login: review.user.login } : null,
+    }));
+  }
+
+  async listPRComments(
+    repo: RepoRef,
+    prNumber: number,
+    correlationId?: string,
+  ): Promise<PRComment[]> {
+    const log = correlationId ? this.logger.withCorrelationId(correlationId) : this.logger;
+    log.info('github.listPRComments', { ...repo, prNumber });
+    const { data } = await this.octokit.issues.listComments({
+      owner: repo.owner,
+      repo: repo.repo,
+      issue_number: prNumber,
+    });
+    return data.map((comment) => ({
+      id: comment.id,
+      body: comment.body ?? '',
+      created_at: comment.created_at,
+      user: comment.user ? { login: comment.user.login } : null,
     }));
   }
 

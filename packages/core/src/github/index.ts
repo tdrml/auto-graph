@@ -7,6 +7,7 @@ export type {
   IssueUpdate,
   MergeMethod,
   MergeResult,
+  PRComment,
   PRFile,
   PRResult,
   PRReview,

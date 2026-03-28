@@ -136,6 +136,7 @@ let mockRepoLockServiceMethods: {
 let mockGitHubClientMethods: {
   getFileContent: ReturnType<typeof vi.fn>;
   listPRReviews: ReturnType<typeof vi.fn>;
+  listPRComments: ReturnType<typeof vi.fn>;
   mergePR: ReturnType<typeof vi.fn>;
   addPRComment: ReturnType<typeof vi.fn>;
   closeIssue: ReturnType<typeof vi.fn>;
@@ -168,6 +169,7 @@ beforeEach(() => {
   mockGitHubClientMethods = {
     getFileContent: vi.fn().mockResolvedValue(makeFileContent(chapterContent)),
     listPRReviews: vi.fn().mockResolvedValue([makeApprovalReview()]),
+    listPRComments: vi.fn().mockResolvedValue([]),
     mergePR: vi.fn().mockResolvedValue({ sha: 'abc123', merged: true, message: 'merged' }),
     addPRComment: vi.fn().mockResolvedValue(undefined),
     closeIssue: vi.fn().mockResolvedValue(undefined),

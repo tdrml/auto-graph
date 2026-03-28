@@ -101,6 +101,7 @@ export const mockGitHub = {
   ),
   listPullRequests: vi.fn().mockResolvedValue([DEFAULT_PR]),
   listPRReviews: vi.fn().mockResolvedValue([APPROVED_REVIEW]),
+  listPRComments: vi.fn().mockResolvedValue([]),
   mergePR: vi.fn().mockResolvedValue({ sha: 'merge-sha-abc', merged: true, message: 'Merged' }),
   createBranch: vi.fn().mockResolvedValue(undefined),
   createPR: vi.fn().mockResolvedValue(DEFAULT_PR),
@@ -143,6 +144,7 @@ export function resetMockGitHub(): void {
   );
   mockGitHub.listPullRequests.mockReset().mockResolvedValue([DEFAULT_PR]);
   mockGitHub.listPRReviews.mockReset().mockResolvedValue([APPROVED_REVIEW]);
+  mockGitHub.listPRComments.mockReset().mockResolvedValue([]);
   mockGitHub.mergePR.mockReset().mockResolvedValue({ sha: 'merge-sha-abc', merged: true, message: 'Merged' });
   mockGitHub.createBranch.mockReset().mockResolvedValue(undefined);
   mockGitHub.createPR.mockReset().mockResolvedValue(DEFAULT_PR);

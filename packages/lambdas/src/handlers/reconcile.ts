@@ -14,7 +14,7 @@ import {
 } from '@auto-graph/core';
 import { SNSClient, PublishCommand } from '@aws-sdk/client-sns';
 import { SFNClient, StartExecutionCommand } from '@aws-sdk/client-sfn';
-import type { TaskNode, TaskGraphEdge } from '@auto-graph/core';
+import type { TaskNode, TaskGraphEdge, RepoRef, GitHubClient, Logger } from '@auto-graph/core';
 import type { SQSEvent, SQSBatchResponse } from 'aws-lambda';
 import { withSQSHandler, getECSTaskStatus } from '../shared/index.js';
 
@@ -75,6 +75,94 @@ function parseTaskGraphJson(content: string): { nodes: TaskNode[]; edges: TaskGr
   }
 
   return { nodes, edges };
+}
+
+// ---------------------------------------------------------------------------
+// Re-enqueue helper for transient failure retries
+// ---------------------------------------------------------------------------
+
+async function reEnqueueForRetry(
+  queueUrlPrefix: string,
+  workerType: string,
+  projectId: string,
+  nodeId: string,
+  node: TaskNode,
+  github: GitHubClient,
+  repo: RepoRef,
+  logger: Logger,
+): Promise<boolean> {
+  const paddedChapter = String(node.chapterNumber).padStart(2, '0');
+  const branchName = `chapter-${paddedChapter}`;
+
+  switch (workerType) {
+    case 'writer': {
+      await enqueue(queueUrlPrefix, {
+        type: 'TRIGGER_CHAPTER',
+        projectId,
+        nodeId,
+        chapterNumber: node.chapterNumber,
+      });
+      return true;
+    }
+    case 'editor': {
+      const prs = await github.listPullRequests(repo, branchName);
+      if (prs.length === 0) {
+        logger.warn('Cannot retry editor — no open PR found', { projectId, nodeId, branchName });
+        return false;
+      }
+      await enqueue(queueUrlPrefix, {
+        type: 'REVIEW_CHAPTER',
+        projectId,
+        nodeId,
+        prNumber: prs[0]!.number,
+      });
+      return true;
+    }
+    case 'reviser': {
+      const prs = await github.listPullRequests(repo, branchName);
+      if (prs.length === 0) {
+        logger.warn('Cannot retry reviser — no open PR found', { projectId, nodeId, branchName });
+        return false;
+      }
+      await enqueue(queueUrlPrefix, {
+        type: 'REVISE_CHAPTER',
+        projectId,
+        nodeId,
+        prNumber: prs[0]!.number,
+        reviewComments: 'Retrying after transient failure.',
+        revisionRound: node.revisionRound,
+      });
+      return true;
+    }
+    case 'continuity-checker': {
+      await enqueue(queueUrlPrefix, {
+        type: 'CONTINUITY_CHECK',
+        projectId,
+        nodeId,
+      });
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Verdict extraction from PR comments (issue comments) — fallback when
+// GitHub blocks formal self-approval and the editor posts via gh pr comment
+// instead of gh pr review.
+// ---------------------------------------------------------------------------
+
+function extractVerdictFromComments(
+  comments: Array<{ body: string }>,
+): 'APPROVED' | 'CHANGES_REQUESTED' | undefined {
+  // Check most recent comments first
+  for (let i = comments.length - 1; i >= 0; i--) {
+    const body = comments[i]!.body;
+    if (body.includes('VERDICT: APPROVE')) return 'APPROVED';
+    if (body.includes('VERDICT: REQUEST_CHANGES')) return 'CHANGES_REQUESTED';
+  }
+  return undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -269,8 +357,10 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
   }
 
   // ---------------------------------------------------------------------------
-  // Failure path
+  // Failure path — with automatic retry for transient errors
   // ---------------------------------------------------------------------------
+  const MAX_TRANSIENT_RETRIES = 3;
+
   if (exitCode !== 0) {
     const errorMessage = `ECS task exited with code ${exitCode}`;
 
@@ -283,12 +373,12 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
     const project = await projectService.get(projectId);
     if (project) {
       await repoLockService.release(project.repoName);
+      const github = createGitHubClient(config.GITHUB_TOKEN, logger);
+      const repo = { owner: config.GITHUB_ORG, repo: project.repoName };
 
       // Auditor failure should not block the pipeline — create a GitHub issue
       // for visibility, then skip to FINAL_REVIEW
       if (agentRun.workerType === 'auditor') {
-        const github = createGitHubClient(config.GITHUB_TOKEN, logger);
-        const repo = { owner: config.GITHUB_ORG, repo: project.repoName };
         await github.createIssue(
           repo,
           `Continuity audit failed (run ${runId})`,
@@ -333,6 +423,45 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
               });
             }
           } else {
+            // Check if we can retry this transient failure instead of giving up
+            const previousRuns = await agentRunService.listByNodeId(projectId, agentRun.nodeId);
+            const failedAttempts = previousRuns.filter(
+              (r) => r.workerType === agentRun.workerType && r.status === 'FAILED',
+            ).length; // includes the run we just marked FAILED
+
+            if (failedAttempts <= MAX_TRANSIENT_RETRIES && node) {
+              // Re-enqueue the work item for retry — do NOT mark node as FAILED
+              const retried = await reEnqueueForRetry(
+                config.SQS_QUEUE_URL_PREFIX,
+                agentRun.workerType,
+                projectId,
+                agentRun.nodeId,
+                node,
+                github,
+                repo,
+                logger,
+              );
+
+              if (retried) {
+                if (node.issueNumber !== undefined) {
+                  const commentBody = [
+                    `## Task Failed — Retrying`,
+                    '',
+                    `The \`${agentRun.workerType}\` agent run \`${runId}\` failed (exit code ${exitCode}).`,
+                    `Attempt ${failedAttempts} of ${MAX_TRANSIENT_RETRIES} — automatically retrying.`,
+                  ].join('\n');
+                  await github.addPRComment(repo, node.issueNumber, commentBody);
+                }
+
+                logger.info('Transient failure, re-enqueued for retry', {
+                  projectId, runId, nodeId: agentRun.nodeId,
+                  workerType: agentRun.workerType, failedAttempts,
+                });
+                return;
+              }
+            }
+
+            // Max retries exhausted or re-enqueue not possible — mark node FAILED
             await taskGraphService.updateNodeStatus(
               projectId,
               taskGraph.version,
@@ -342,8 +471,6 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
           }
 
           if (node?.issueNumber !== undefined) {
-            const github = createGitHubClient(config.GITHUB_TOKEN, logger);
-            const repo = { owner: config.GITHUB_ORG, repo: project.repoName };
             const commentBody = [
               `## Task Failed`,
               '',
@@ -356,6 +483,29 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
                 : []),
             ].join('\n');
             await github.addPRComment(repo, node.issueNumber, commentBody);
+          }
+        }
+      } else {
+        // Workers without nodeId (outliner, planner) — retry transient failures
+        const projectRuns = await agentRunService.listByProject(projectId);
+        const failedAttempts = projectRuns.filter(
+          (r) => r.workerType === agentRun.workerType && r.status === 'FAILED',
+        ).length;
+
+        if (failedAttempts <= MAX_TRANSIENT_RETRIES) {
+          let reEnqueued = false;
+          if (agentRun.workerType === 'outliner') {
+            await enqueue(config.SQS_QUEUE_URL_PREFIX, { type: 'GENERATE_OUTLINE', projectId });
+            reEnqueued = true;
+          } else if (agentRun.workerType === 'planner') {
+            await enqueue(config.SQS_QUEUE_URL_PREFIX, { type: 'PLAN_CHAPTERS', projectId });
+            reEnqueued = true;
+          }
+          if (reEnqueued) {
+            logger.info('Transient failure (no nodeId), re-enqueued for retry', {
+              projectId, runId, workerType: agentRun.workerType, failedAttempts,
+            });
+            return;
           }
         }
       }
@@ -575,6 +725,20 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
             effectiveVerdict = 'CHANGES_REQUESTED';
             break;
           }
+        }
+      }
+
+      // Third fallback: check PR comments (issue comments). When GitHub blocks
+      // self-approval, Claude Code may post the verdict via `gh pr comment`
+      // instead of `gh pr review --comment`, which creates an issue comment
+      // that doesn't appear in listPRReviews.
+      if (!effectiveVerdict) {
+        const prComments = await github.listPRComments(repo, pr.number);
+        effectiveVerdict = extractVerdictFromComments(prComments);
+        if (effectiveVerdict) {
+          logger.info('Found verdict in PR issue comments (third fallback)', {
+            projectId, runId, nodeId, effectiveVerdict,
+          });
         }
       }
 
