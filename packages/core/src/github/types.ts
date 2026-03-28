@@ -90,3 +90,10 @@ export interface PRReview {
   submitted_at: string | null;
   user: { login: string } | null;
 }
+
+export interface PRComment {
+  id: number;
+  body: string;
+  created_at: string;
+  user: { login: string } | null;
+}

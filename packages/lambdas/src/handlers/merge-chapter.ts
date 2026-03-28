@@ -8,13 +8,14 @@ import {
   validateWordCount,
   enqueue,
 } from '@auto-graph/core';
-import type { PRReview } from '@auto-graph/core';
+import type { PRReview, PRComment } from '@auto-graph/core';
 import { withSQSHandler } from '../shared/index.js';
 
 const WORD_COUNT_TOLERANCE = 0.2;
 
 function determineEditorialVerdict(
   reviews: PRReview[],
+  prComments?: PRComment[],
 ): 'APPROVED' | 'CHANGES_REQUESTED' | 'PENDING' {
   // Check for formal APPROVED / CHANGES_REQUESTED review states first
   const actionable = reviews
@@ -42,6 +43,17 @@ function determineEditorialVerdict(
   for (const cr of commented) {
     if (cr.body.includes('VERDICT: APPROVE')) return 'APPROVED';
     if (cr.body.includes('VERDICT: REQUEST_CHANGES')) return 'CHANGES_REQUESTED';
+  }
+
+  // Third fallback: check PR comments (issue comments) for verdict markers.
+  // When GitHub blocks self-approval, the editor may post via `gh pr comment`
+  // instead of `gh pr review`, creating an issue comment not visible in reviews.
+  if (prComments) {
+    for (let i = prComments.length - 1; i >= 0; i--) {
+      const body = prComments[i]!.body;
+      if (body.includes('VERDICT: APPROVE')) return 'APPROVED';
+      if (body.includes('VERDICT: REQUEST_CHANGES')) return 'CHANGES_REQUESTED';
+    }
   }
 
   return 'PENDING';
@@ -82,9 +94,10 @@ export const handler = withSQSHandler(async (workItem, context) => {
   const paddedChapter = String(node.chapterNumber).padStart(2, '0');
   const branchName = `chapter-${paddedChapter}`;
 
-  const [chapterFile, reviews] = await Promise.all([
+  const [chapterFile, reviews, prComments] = await Promise.all([
     github.getFileContent(repo, `manuscript/chapter-${paddedChapter}.md`, branchName),
     github.listPRReviews(repo, prNumber),
+    github.listPRComments(repo, prNumber),
   ]);
 
   const chapterContent = Buffer.from(chapterFile.content, 'base64').toString('utf-8');
@@ -99,7 +112,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
 
   const { wordCount } = validateWordCount(chapterContent, wordCountTarget);
 
-  const editorialVerdict = determineEditorialVerdict(reviews);
+  const editorialVerdict = determineEditorialVerdict(reviews, prComments);
 
   const readiness = evaluateMergeReadiness({
     chapterContent,

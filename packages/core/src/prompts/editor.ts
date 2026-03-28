@@ -109,6 +109,8 @@ Required changes:
 
 IMPORTANT: You MUST use \`gh pr review\` with \`--approve\` or \`--request-changes\`, NOT \`gh pr comment\`. The pipeline depends on the PR review state to determine next steps.
 
+SELF-OWNED PR FALLBACK: If \`gh pr review --approve\` fails because the PR is owned by the same account, use \`gh pr review ${prNumber} --comment --body "**VERDICT: APPROVE**\\n\\nSummary: <assessment>"\` instead. This creates a COMMENTED review (not a plain comment) that the pipeline can still detect. Do NOT fall back to \`gh pr comment\` — the pipeline cannot detect plain issue comments as reliably.
+
 ## Instructions
 
 1. Read the chapter content carefully.

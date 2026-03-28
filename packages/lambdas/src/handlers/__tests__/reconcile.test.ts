@@ -174,6 +174,7 @@ let mockAgentRunServiceMethods: {
   get: ReturnType<typeof vi.fn>;
   updateStatus: ReturnType<typeof vi.fn>;
   listByNodeId: ReturnType<typeof vi.fn>;
+  listByProject: ReturnType<typeof vi.fn>;
 };
 let mockRepoLockServiceMethods: {
   release: ReturnType<typeof vi.fn>;
@@ -187,7 +188,9 @@ let mockGitHubClientMethods: {
   getFileContent: ReturnType<typeof vi.fn>;
   listPullRequests: ReturnType<typeof vi.fn>;
   listPRReviews: ReturnType<typeof vi.fn>;
+  listPRComments: ReturnType<typeof vi.fn>;
   addPRComment: ReturnType<typeof vi.fn>;
+  createIssue: ReturnType<typeof vi.fn>;
 };
 
 const validPR = {
@@ -225,6 +228,7 @@ beforeEach(() => {
     get: vi.fn().mockResolvedValue(makeAgentRun()),
     updateStatus: vi.fn().mockResolvedValue(undefined),
     listByNodeId: vi.fn().mockResolvedValue([]),
+    listByProject: vi.fn().mockResolvedValue([]),
   };
   vi.mocked(AgentRunService).mockImplementation(() => mockAgentRunServiceMethods as never);
 
@@ -251,7 +255,9 @@ beforeEach(() => {
     listPRReviews: vi.fn().mockResolvedValue([
       { id: 1, state: 'APPROVED', body: 'Looks great!', submitted_at: '2024-01-01T00:00:00Z', user: { login: 'editor' } },
     ]),
+    listPRComments: vi.fn().mockResolvedValue([]),
     addPRComment: vi.fn().mockResolvedValue(undefined),
+    createIssue: vi.fn().mockResolvedValue({ number: 99, title: 'test', body: null, state: 'open', labels: [], html_url: '', created_at: '', updated_at: '' }),
   };
   vi.mocked(createGitHubClient).mockReturnValue(mockGitHubClientMethods as never);
 
@@ -325,7 +331,15 @@ describe('RECONCILE — task failure', () => {
     expect(mockRepoLockServiceMethods.release).toHaveBeenCalledWith('the-dark-tower');
   });
 
-  it('updates the task graph node status to FAILED', async () => {
+  it('updates the task graph node status to FAILED after max retries', async () => {
+    // Exhaust retries: 4 FAILED runs > MAX_TRANSIENT_RETRIES (3)
+    mockAgentRunServiceMethods.listByNodeId.mockResolvedValueOnce([
+      makeAgentRun({ workerType: 'writer', status: 'FAILED' }),
+      makeAgentRun({ workerType: 'writer', status: 'FAILED' }),
+      makeAgentRun({ workerType: 'writer', status: 'FAILED' }),
+      makeAgentRun({ workerType: 'writer', status: 'FAILED' }),
+    ]);
+
     const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
     await handler(makeEvent([makeRecord(workItem)]));
 
@@ -337,7 +351,15 @@ describe('RECONCILE — task failure', () => {
     expect(status).toBe('FAILED');
   });
 
-  it('comments on the GitHub issue with failure details', async () => {
+  it('comments on the GitHub issue with failure details after max retries', async () => {
+    // Exhaust retries
+    mockAgentRunServiceMethods.listByNodeId.mockResolvedValueOnce([
+      makeAgentRun({ workerType: 'writer', status: 'FAILED' }),
+      makeAgentRun({ workerType: 'writer', status: 'FAILED' }),
+      makeAgentRun({ workerType: 'writer', status: 'FAILED' }),
+      makeAgentRun({ workerType: 'writer', status: 'FAILED' }),
+    ]);
+
     const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
     await handler(makeEvent([makeRecord(workItem)]));
 
@@ -354,11 +376,22 @@ describe('RECONCILE — task failure', () => {
       nodes: [{ ...validTaskGraph.nodes[0]!, issueNumber: undefined }],
     };
     mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(graphWithoutIssueNumber);
+    // Exhaust retries so we reach the "Task Failed" comment path
+    mockAgentRunServiceMethods.listByNodeId.mockResolvedValueOnce([
+      makeAgentRun({ workerType: 'writer', status: 'FAILED' }),
+      makeAgentRun({ workerType: 'writer', status: 'FAILED' }),
+      makeAgentRun({ workerType: 'writer', status: 'FAILED' }),
+      makeAgentRun({ workerType: 'writer', status: 'FAILED' }),
+    ]);
 
     const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
     await handler(makeEvent([makeRecord(workItem)]));
 
-    expect(mockGitHubClientMethods.addPRComment).not.toHaveBeenCalled();
+    // Only the "Task Failed" comment path, which checks issueNumber — should NOT have been called
+    const failedCommentCalls = mockGitHubClientMethods.addPRComment.mock.calls.filter(
+      (call: unknown[]) => typeof call[2] === 'string' && (call[2] as string).includes('Task Failed'),
+    );
+    expect(failedCommentCalls).toHaveLength(0);
   });
 
   it('does not update node or comment when agent run has no nodeId', async () => {
@@ -371,10 +404,36 @@ describe('RECONCILE — task failure', () => {
     expect(mockGitHubClientMethods.addPRComment).not.toHaveBeenCalled();
   });
 
-  it('does not enqueue next step on failure', async () => {
+  it('re-enqueues for retry on first transient failure', async () => {
+    // First failure: listByNodeId returns 1 FAILED run (the one just marked)
+    mockAgentRunServiceMethods.listByNodeId.mockResolvedValueOnce([
+      makeAgentRun({ workerType: 'writer', status: 'FAILED' }),
+    ]);
+
     const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
     await handler(makeEvent([makeRecord(workItem)]));
 
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(enqueuedItem.type).toBe('TRIGGER_CHAPTER');
+  });
+
+  it('marks node FAILED after max transient retries exhausted', async () => {
+    // 4 previous FAILED writer runs → exceeds MAX_TRANSIENT_RETRIES (3)
+    mockAgentRunServiceMethods.listByNodeId.mockResolvedValueOnce([
+      makeAgentRun({ workerType: 'writer', status: 'FAILED' }),
+      makeAgentRun({ workerType: 'writer', status: 'FAILED' }),
+      makeAgentRun({ workerType: 'writer', status: 'FAILED' }),
+      makeAgentRun({ workerType: 'writer', status: 'FAILED' }),
+    ]);
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(mockTaskGraphServiceMethods.updateNodeStatus).toHaveBeenCalledOnce();
+    const [,, , status] = mockTaskGraphServiceMethods.updateNodeStatus.mock.calls[0]!;
+    expect(status).toBe('FAILED');
+    // Should not re-enqueue
     expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
   });
 
@@ -793,6 +852,34 @@ describe('RECONCILE — editor success (changes requested)', () => {
       expect(enqueuedItem.reviewComments).toContain('VERDICT: REQUEST_CHANGES');
     }
   });
+
+  it('enqueues MERGE_CHAPTER when verdict is in PR issue comment (third fallback)', async () => {
+    // No formal reviews, no COMMENTED reviews with verdict
+    mockGitHubClientMethods.listPRReviews.mockResolvedValueOnce([]);
+    // But an issue comment has the verdict
+    mockGitHubClientMethods.listPRComments.mockResolvedValueOnce([
+      { id: 100, body: '**VERDICT: APPROVE**\n\nSummary: Chapter is excellent.', created_at: '2024-01-01T00:00:00Z', user: { login: 'editor-bot' } },
+    ]);
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(enqueuedItem.type).toBe('MERGE_CHAPTER');
+  });
+
+  it('enqueues REVISE_CHAPTER when REQUEST_CHANGES verdict is in PR issue comment', async () => {
+    mockGitHubClientMethods.listPRReviews.mockResolvedValueOnce([]);
+    mockGitHubClientMethods.listPRComments.mockResolvedValueOnce([
+      { id: 100, body: '**VERDICT: REQUEST_CHANGES**\n\nFix the pacing.', created_at: '2024-01-01T00:00:00Z', user: { login: 'editor-bot' } },
+    ]);
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(enqueuedItem.type).toBe('REVISE_CHAPTER');
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1045,6 +1132,14 @@ describe('RECONCILE — rate-limit exhaustion', () => {
   });
 
   it('falls through to normal failure path (updates node status)', async () => {
+    // Exhaust transient retries so node is marked FAILED
+    mockAgentRunServiceMethods.listByNodeId.mockResolvedValueOnce([
+      makeAgentRun({ workerType: 'writer', status: 'FAILED' }),
+      makeAgentRun({ workerType: 'writer', status: 'FAILED' }),
+      makeAgentRun({ workerType: 'writer', status: 'FAILED' }),
+      makeAgentRun({ workerType: 'writer', status: 'FAILED' }),
+    ]);
+
     const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
     await handler(makeEvent([makeRecord(workItem)]));
 
