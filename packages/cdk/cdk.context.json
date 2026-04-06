@@ -1,0 +1,4 @@
+{
+  "ssm:account=456548200952:parameterName=/asdlc/vpc-id:region=us-east-1": "vpc-0170adbec96a3bc2e",
+  "ssm:account=456548200952:parameterName=/asdlc/private-subnet-ids:region=us-east-1": "subnet-0c1682948a934a5d9,subnet-0fd727d4e9b46a3f6"
+}

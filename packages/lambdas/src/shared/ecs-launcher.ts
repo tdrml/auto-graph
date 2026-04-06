@@ -1,4 +1,5 @@
 import { ECSClient, RunTaskCommand, DescribeTasksCommand } from '@aws-sdk/client-ecs';
+import { LambdaClient, InvokeCommand } from '@aws-sdk/client-lambda';
 import { SFNClient, StartExecutionCommand } from '@aws-sdk/client-sfn';
 import type { EnvironmentConfig } from '@auto-graph/core';
 
@@ -15,6 +16,7 @@ export interface LaunchECSTaskParams {
   runId?: string | undefined;
   projectId?: string | undefined;
   sfnClient?: SFNClient;
+  lambdaClient?: LambdaClient;
 }
 
 export interface ECSTaskStatus {
@@ -37,6 +39,25 @@ export async function launchECSTask(params: LaunchECSTaskParams): Promise<string
     ? taskDefinition.split('/').pop()!.replace(/:\d+$/, '')
     : taskDefinition.replace(/:\d+$/, '');
   const containerName = params.containerName ?? familySegment.replace(/^auto-graph-/, '');
+
+  // Ensure the shared NAT instance is running before launching ECS tasks.
+  // The Lambda is a no-op (~200ms) if the instance is already running.
+  const ensureNatLambdaArn = process.env['ENSURE_NAT_LAMBDA_ARN'];
+  if (ensureNatLambdaArn) {
+    const lambdaClient = params.lambdaClient ?? new LambdaClient({ region: config.AWS_REGION });
+    const invokeResult = await lambdaClient.send(
+      new InvokeCommand({
+        FunctionName: ensureNatLambdaArn,
+        Payload: JSON.stringify({}),
+      }),
+    );
+    if (invokeResult.FunctionError) {
+      const payload = invokeResult.Payload
+        ? new TextDecoder().decode(invokeResult.Payload)
+        : 'unknown error';
+      throw new Error(`ensure-nat-running Lambda failed: ${payload}`);
+    }
+  }
 
   const result = await client.send(
     new RunTaskCommand({

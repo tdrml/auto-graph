@@ -106,6 +106,13 @@ export class AutoGraphStack extends Stack {
       recoveryFn: this.functions.recoveryFn,
     });
 
+    // Ensure the shared NAT instance is running before ECS tasks launch.
+    // The Lambda ARN is exported by the agentic-sdlc ECS stack via SSM.
+    const ensureNatLambdaArn = ssm.StringParameter.valueForStringParameter(
+      this, '/asdlc/dev/ensure-nat-running-lambda-arn',
+    );
+    this.functions.setEnsureNatLambdaArn(ensureNatLambdaArn);
+
     // Propagate the state machine ARN to all ECS-launching Lambda functions
     this.functions.setStateMachineArn(this.orchestration.stateMachine.stateMachineArn);
 

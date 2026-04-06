@@ -224,6 +224,23 @@ export class AutoGraphFunctions extends Construct {
   }
 
   /**
+   * Sets the ENSURE_NAT_LAMBDA_ARN environment variable on all Lambda functions
+   * that launch ECS tasks and grants lambda:InvokeFunction permission so each
+   * handler can start the shared NAT instance before running Fargate tasks.
+   */
+  public setEnsureNatLambdaArn(arn: string): void {
+    for (const fn of this.ecsLaunchingFunctions) {
+      fn.addEnvironment('ENSURE_NAT_LAMBDA_ARN', arn);
+      fn.addToRolePolicy(
+        new iam.PolicyStatement({
+          actions: ['lambda:InvokeFunction'],
+          resources: [arn],
+        }),
+      );
+    }
+  }
+
+  /**
    * Sets the STATE_MACHINE_ARN environment variable on all Lambda functions that
    * launch ECS tasks, enabling them to start Step Functions executions.
    * Also grants the necessary states:StartExecution permission.

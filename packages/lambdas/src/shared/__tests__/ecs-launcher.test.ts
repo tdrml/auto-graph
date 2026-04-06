@@ -1,15 +1,18 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mockClient } from 'aws-sdk-client-mock';
 import { ECSClient, RunTaskCommand, DescribeTasksCommand } from '@aws-sdk/client-ecs';
+import { LambdaClient, InvokeCommand } from '@aws-sdk/client-lambda';
 import { SFNClient, StartExecutionCommand } from '@aws-sdk/client-sfn';
 import { launchECSTask, getECSTaskStatus } from '../ecs-launcher.js';
 import type { EnvironmentConfig } from '@auto-graph/core';
 
 const ecsMock = mockClient(ECSClient);
+const lambdaMock = mockClient(LambdaClient);
 const sfnMock = mockClient(SFNClient);
 
 beforeEach(() => {
   ecsMock.reset();
+  lambdaMock.reset();
   sfnMock.reset();
 });
 
@@ -191,6 +194,76 @@ describe('launchECSTask', () => {
     });
 
     expect(sfnMock.commandCalls(StartExecutionCommand)).toHaveLength(0);
+  });
+
+  describe('ensure-nat-running', () => {
+    const natLambdaArn = 'arn:aws:lambda:us-east-1:123:function:asdlc-dev-ensure-nat-running';
+    const lambdaClient = new LambdaClient({ region: 'us-east-1' });
+
+    afterEach(() => {
+      delete process.env['ENSURE_NAT_LAMBDA_ARN'];
+    });
+
+    it('invokes ensure-nat-running Lambda before RunTask when env var is set', async () => {
+      process.env['ENSURE_NAT_LAMBDA_ARN'] = natLambdaArn;
+      const taskArn = 'arn:aws:ecs:us-east-1:123:task/nat-test';
+      lambdaMock.on(InvokeCommand).resolves({ StatusCode: 200 });
+      ecsMock.on(RunTaskCommand).resolves({ tasks: [{ taskArn }], failures: [] });
+
+      await launchECSTask({
+        taskDefinition: 'worker:1',
+        command: [],
+        environment: {},
+        config,
+        ecsClient: client,
+        lambdaClient,
+      });
+
+      const lambdaCalls = lambdaMock.commandCalls(InvokeCommand);
+      expect(lambdaCalls).toHaveLength(1);
+      expect(lambdaCalls[0]!.args[0].input.FunctionName).toBe(natLambdaArn);
+      // Verify ECS RunTask was also called (after NAT ensure)
+      expect(ecsMock.commandCalls(RunTaskCommand)).toHaveLength(1);
+    });
+
+    it('does not invoke ensure-nat-running when env var is not set', async () => {
+      const taskArn = 'arn:aws:ecs:us-east-1:123:task/no-nat';
+      ecsMock.on(RunTaskCommand).resolves({ tasks: [{ taskArn }], failures: [] });
+
+      await launchECSTask({
+        taskDefinition: 'worker:1',
+        command: [],
+        environment: {},
+        config,
+        ecsClient: client,
+        lambdaClient,
+      });
+
+      expect(lambdaMock.commandCalls(InvokeCommand)).toHaveLength(0);
+    });
+
+    it('throws when ensure-nat-running Lambda returns FunctionError', async () => {
+      process.env['ENSURE_NAT_LAMBDA_ARN'] = natLambdaArn;
+      lambdaMock.on(InvokeCommand).resolves({
+        StatusCode: 200,
+        FunctionError: 'Unhandled',
+        Payload: Buffer.from('{"errorMessage":"timeout"}') as never,
+      });
+
+      await expect(
+        launchECSTask({
+          taskDefinition: 'worker:1',
+          command: [],
+          environment: {},
+          config,
+          ecsClient: client,
+          lambdaClient,
+        }),
+      ).rejects.toThrow('ensure-nat-running Lambda failed');
+
+      // ECS RunTask should NOT have been called
+      expect(ecsMock.commandCalls(RunTaskCommand)).toHaveLength(0);
+    });
   });
 });
 
