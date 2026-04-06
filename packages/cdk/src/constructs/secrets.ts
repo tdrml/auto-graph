@@ -2,7 +2,9 @@ import { Construct } from 'constructs';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 
 export interface SecretsProps {
-  prefix: string;
+  githubTokenSecretName: string;
+  claudeOAuthSecretName: string;
+  webhookSecretName: string;
 }
 
 export class Secrets extends Construct {
@@ -16,19 +18,19 @@ export class Secrets extends Construct {
     this.githubToken = secretsmanager.Secret.fromSecretNameV2(
       this,
       'GitHubToken',
-      `${props.prefix}/github-token`,
+      props.githubTokenSecretName,
     );
 
     this.claudeOAuthToken = secretsmanager.Secret.fromSecretNameV2(
       this,
       'ClaudeOAuthToken',
-      `${props.prefix}/claude-oauth-token`,
+      props.claudeOAuthSecretName,
     );
 
     this.webhookSecret = secretsmanager.Secret.fromSecretNameV2(
       this,
       'WebhookSecret',
-      `${props.prefix}/webhook-secret`,
+      props.webhookSecretName,
     );
   }
 }

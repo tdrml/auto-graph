@@ -66,7 +66,11 @@ export class AutoGraphStack extends Stack {
     this.queues = new QueueConstruct(this, 'Queues', { prefix });
     this.registry = new Registry(this, 'Registry', { prefix });
 
-    this.secrets = new Secrets(this, 'Secrets', { prefix });
+    this.secrets = new Secrets(this, 'Secrets', {
+      githubTokenSecretName: 'auto-graph/github-token',
+      claudeOAuthSecretName: 'agentic-sdlc/dev/claude-oauth',
+      webhookSecretName: 'dev/github/webhook-secret',
+    });
 
     this.compute = new ComputeCluster(this, 'Compute', {
       prefix,
