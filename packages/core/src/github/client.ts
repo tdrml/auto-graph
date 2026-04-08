@@ -57,6 +57,7 @@ export class GitHubClient {
         name,
         description,
         private: true,
+        auto_init: true,
       }));
     } catch (err: unknown) {
       const status = (err as { status?: number }).status;
@@ -66,6 +67,7 @@ export class GitHubClient {
         name,
         description,
         private: true,
+        auto_init: true,
       }));
     }
 

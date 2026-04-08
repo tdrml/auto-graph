@@ -87,6 +87,7 @@ describe('GitHubClient.createRepo', () => {
       name: 'my-book',
       description: 'A novel',
       private: true,
+      auto_init: true,
     });
     expect(result.full_name).toBe('my-org/my-book');
     expect(result.html_url).toBe('https://github.com/my-org/my-book');
@@ -113,6 +114,7 @@ describe('GitHubClient.createRepo', () => {
       name: 'my-book',
       description: 'A novel',
       private: true,
+      auto_init: true,
     });
     expect(result.full_name).toBe('my-user/my-book');
   });
