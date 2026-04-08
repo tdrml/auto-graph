@@ -7,9 +7,11 @@ import {
   buildOutlinerPrompt,
   enqueue,
 } from '@auto-graph/core';
+import type { WorkItem } from '@auto-graph/core';
 import { withSQSHandler, launchECSTask } from '../shared/index.js';
+import type { HandlerContext } from '../shared/index.js';
 
-export const handler = withSQSHandler(async (workItem, context) => {
+export async function handle(workItem: WorkItem, context: HandlerContext): Promise<void> {
   const { logger, config } = context;
 
   if (workItem.type !== 'GENERATE_OUTLINE') {
@@ -83,11 +85,13 @@ export const handler = withSQSHandler(async (workItem, context) => {
 
   await projectService.updateStatus(projectId, 'OUTLINING');
 
-  await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+  await enqueue(config.SQS_QUEUE_URL, {
     type: 'RECONCILE',
     projectId,
     runId,
   });
 
   logger.info('Generate outline launched', { projectId, runId, taskArn });
-});
+}
+
+export const handler = withSQSHandler(handle);

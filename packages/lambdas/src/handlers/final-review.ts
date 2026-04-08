@@ -6,9 +6,11 @@ import {
   validateWordCount,
   buildBookWorkflow,
 } from '@auto-graph/core';
+import type { WorkItem } from '@auto-graph/core';
 import { withSQSHandler } from '../shared/index.js';
+import type { HandlerContext } from '../shared/index.js';
 
-export const handler = withSQSHandler(async (workItem, context) => {
+export async function handle(workItem: WorkItem, context: HandlerContext): Promise<void> {
   const { logger, config } = context;
 
   if (workItem.type !== 'FINAL_REVIEW') {
@@ -78,4 +80,6 @@ export const handler = withSQSHandler(async (workItem, context) => {
     totalWordCount,
     chapterCount,
   });
-});
+}
+
+export const handler = withSQSHandler(handle);

@@ -74,7 +74,7 @@ export const ProjectConfigSchema = z.object({
 export const EnvironmentConfigSchema = z.object({
   AWS_REGION: z.string().min(1, 'AWS_REGION is required'),
   DYNAMODB_TABLE_PREFIX: z.string().min(1, 'DYNAMODB_TABLE_PREFIX is required'),
-  SQS_QUEUE_URL_PREFIX: z.string().min(1, 'SQS_QUEUE_URL_PREFIX is required'),
+  SQS_QUEUE_URL: z.string().min(1, 'SQS_QUEUE_URL is required'),
   ECS_CLUSTER_ARN: z.string().min(1, 'ECS_CLUSTER_ARN is required'),
   ECS_SUBNETS: z.string().min(1, 'ECS_SUBNETS is required'),
   ECS_SECURITY_GROUPS: z.string().min(1, 'ECS_SECURITY_GROUPS is required'),

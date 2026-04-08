@@ -4,12 +4,13 @@ import {
   TaskGraphService,
   enqueue,
 } from '@auto-graph/core';
-import type { TaskNodeStatus } from '@auto-graph/core';
+import type { TaskNodeStatus, WorkItem } from '@auto-graph/core';
 import { withSQSHandler } from '../shared/index.js';
+import type { HandlerContext } from '../shared/index.js';
 
 const ACTIVE_STATUSES = new Set<TaskNodeStatus>(['WRITING', 'REVIEWING', 'REVISING']);
 
-export const handler = withSQSHandler(async (workItem, context) => {
+export async function handle(workItem: WorkItem, context: HandlerContext): Promise<void> {
   const { logger, config } = context;
 
   if (workItem.type !== 'TRIGGER_NEXT_CHAPTER') {
@@ -42,7 +43,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
 
   if (toTrigger.length > 0) {
     for (const node of toTrigger) {
-      await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+      await enqueue(config.SQS_QUEUE_URL, {
         type: 'TRIGGER_CHAPTER',
         projectId,
         nodeId: node.nodeId,
@@ -55,7 +56,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
       });
     }
   } else if (readyNodes.length === 0 && activeCount === 0) {
-    await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+    await enqueue(config.SQS_QUEUE_URL, {
       type: 'CONTINUITY_AUDIT',
       projectId,
     });
@@ -76,4 +77,6 @@ export const handler = withSQSHandler(async (workItem, context) => {
     availableSlots,
     triggered: toTrigger.length,
   });
-});
+}
+
+export const handler = withSQSHandler(handle);

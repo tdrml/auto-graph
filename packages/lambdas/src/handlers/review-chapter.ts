@@ -9,8 +9,9 @@ import {
   buildEditorPrompt,
   enqueue,
 } from '@auto-graph/core';
-import type { ContinuityState } from '@auto-graph/core';
+import type { ContinuityState, WorkItem } from '@auto-graph/core';
 import { withSQSHandler, launchECSTask } from '../shared/index.js';
+import type { HandlerContext } from '../shared/index.js';
 
 const EMPTY_CONTINUITY_STATE: ContinuityState = {
   characters: [],
@@ -19,7 +20,7 @@ const EMPTY_CONTINUITY_STATE: ContinuityState = {
   worldState: {},
 };
 
-export const handler = withSQSHandler(async (workItem, context) => {
+export async function handle(workItem: WorkItem, context: HandlerContext): Promise<void> {
   const { logger, config } = context;
 
   if (workItem.type !== 'REVIEW_CHAPTER') {
@@ -127,7 +128,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
 
   await taskGraphService.updateNodeStatus(projectId, taskGraph.version, nodeId, 'REVIEWING', runId);
 
-  await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+  await enqueue(config.SQS_QUEUE_URL, {
     type: 'RECONCILE',
     projectId,
     runId,
@@ -141,4 +142,6 @@ export const handler = withSQSHandler(async (workItem, context) => {
     runId,
     taskArn,
   });
-});
+}
+
+export const handler = withSQSHandler(handle);

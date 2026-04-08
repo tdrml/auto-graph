@@ -54,7 +54,7 @@ import { handler } from '../reconcile.js';
 const baseEnv = {
   AWS_REGION: 'us-east-1',
   DYNAMODB_TABLE_PREFIX: 'test',
-  SQS_QUEUE_URL_PREFIX: 'https://sqs.us-east-1.amazonaws.com/123/test.fifo',
+  SQS_QUEUE_URL: 'https://sqs.us-east-1.amazonaws.com/123/test.fifo',
   ECS_CLUSTER_ARN: 'arn:aws:ecs:us-east-1:123:cluster/test',
   ECS_SUBNETS: 'subnet-abc',
   ECS_SECURITY_GROUPS: 'sg-abc',
@@ -1178,7 +1178,7 @@ describe('RECONCILE — Step Functions invocation', () => {
     expect(result).toEqual({ status: 'SUCCEEDED' });
     expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
     expect(vi.mocked(enqueue)).toHaveBeenCalledWith(
-      baseEnv.SQS_QUEUE_URL_PREFIX,
+      baseEnv.SQS_QUEUE_URL,
       { type: 'RECONCILE', projectId: 'proj-123', runId: 'run-abc' },
     );
   });

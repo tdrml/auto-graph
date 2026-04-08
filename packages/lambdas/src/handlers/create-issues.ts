@@ -5,9 +5,11 @@ import {
   createGitHubClient,
   enqueue,
 } from '@auto-graph/core';
+import type { WorkItem } from '@auto-graph/core';
 import { withSQSHandler } from '../shared/index.js';
+import type { HandlerContext } from '../shared/index.js';
 
-export const handler = withSQSHandler(async (workItem, context) => {
+export async function handle(workItem: WorkItem, context: HandlerContext): Promise<void> {
   const { logger, config } = context;
 
   if (workItem.type !== 'CREATE_ISSUES') {
@@ -47,7 +49,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
     const firstBatch = readyNodes.slice(0, concurrencyLimit);
 
     for (const node of firstBatch) {
-      await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+      await enqueue(config.SQS_QUEUE_URL, {
         type: 'TRIGGER_CHAPTER',
         projectId,
         nodeId: node.nodeId,
@@ -134,7 +136,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
   const firstBatch = readyNodes.slice(0, concurrencyLimit);
 
   for (const node of firstBatch) {
-    await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+    await enqueue(config.SQS_QUEUE_URL, {
       type: 'TRIGGER_CHAPTER',
       projectId,
       nodeId: node.nodeId,
@@ -154,4 +156,6 @@ export const handler = withSQSHandler(async (workItem, context) => {
     issueCount: issueNumbers.length,
     batchSize: firstBatch.length,
   });
-});
+}
+
+export const handler = withSQSHandler(handle);

@@ -1,6 +1,7 @@
 import { createDynamoClient, ProjectService, createGitHubClient, enqueue } from '@auto-graph/core';
-import type { GitHubClient, Logger, RepoRef, SeriesConfig } from '@auto-graph/core';
+import type { GitHubClient, Logger, RepoRef, SeriesConfig, WorkItem } from '@auto-graph/core';
 import { withSQSHandler } from '../shared/index.js';
+import type { HandlerContext } from '../shared/index.js';
 
 function randomSuffix(): string {
   return Math.random().toString(36).slice(2, 6);
@@ -152,7 +153,7 @@ async function populateSeriesReferences(
   }
 }
 
-export const handler = withSQSHandler(async (workItem, context) => {
+export async function handle(workItem: WorkItem, context: HandlerContext): Promise<void> {
   const { logger, config } = context;
 
   if (workItem.type !== 'BOOTSTRAP_REPO') {
@@ -216,10 +217,12 @@ export const handler = withSQSHandler(async (workItem, context) => {
 
   await projectService.updateRepo(projectId, repoUrl, 'OUTLINING');
 
-  await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+  await enqueue(config.SQS_QUEUE_URL, {
     type: 'GENERATE_OUTLINE',
     projectId,
   });
 
   logger.info('Bootstrap repo complete', { projectId, repoUrl });
-});
+}
+
+export const handler = withSQSHandler(handle);

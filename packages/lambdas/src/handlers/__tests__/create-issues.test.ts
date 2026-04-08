@@ -25,7 +25,7 @@ import { handler } from '../create-issues.js';
 const baseEnv = {
   AWS_REGION: 'us-east-1',
   DYNAMODB_TABLE_PREFIX: 'test',
-  SQS_QUEUE_URL_PREFIX: 'https://sqs.us-east-1.amazonaws.com/123/test.fifo',
+  SQS_QUEUE_URL: 'https://sqs.us-east-1.amazonaws.com/123/test.fifo',
   ECS_CLUSTER_ARN: 'arn:aws:ecs:us-east-1:123:cluster/test',
   ECS_SUBNETS: 'subnet-abc',
   ECS_SECURITY_GROUPS: 'sg-abc',
@@ -332,7 +332,7 @@ describe('CREATE_ISSUES — happy path', () => {
     expect(vi.mocked(enqueue)).toHaveBeenCalledTimes(2);
 
     const firstEnqueue = vi.mocked(enqueue).mock.calls[0]!;
-    expect(firstEnqueue[0]).toBe(baseEnv.SQS_QUEUE_URL_PREFIX);
+    expect(firstEnqueue[0]).toBe(baseEnv.SQS_QUEUE_URL);
     expect(firstEnqueue[1].type).toBe('TRIGGER_CHAPTER');
     if (firstEnqueue[1].type === 'TRIGGER_CHAPTER') {
       expect(firstEnqueue[1].projectId).toBe('proj-123');

@@ -8,8 +8,9 @@ import {
   validateWordCount,
   enqueue,
 } from '@auto-graph/core';
-import type { PRReview, PRComment } from '@auto-graph/core';
+import type { PRReview, PRComment, WorkItem } from '@auto-graph/core';
 import { withSQSHandler } from '../shared/index.js';
+import type { HandlerContext } from '../shared/index.js';
 
 const WORD_COUNT_TOLERANCE = 0.2;
 
@@ -59,7 +60,7 @@ function determineEditorialVerdict(
   return 'PENDING';
 }
 
-export const handler = withSQSHandler(async (workItem, context) => {
+export async function handle(workItem: WorkItem, context: HandlerContext): Promise<void> {
   const { logger, config } = context;
 
   if (workItem.type !== 'MERGE_CHAPTER') {
@@ -127,7 +128,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
     await github.addPRComment(repo, prNumber, comment);
 
     if (editorialVerdict === 'PENDING') {
-      await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+      await enqueue(config.SQS_QUEUE_URL, {
         type: 'REVIEW_CHAPTER',
         projectId,
         nodeId,
@@ -135,7 +136,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
       });
     } else {
       const reviewComments = readiness.reasons.join('\n');
-      await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+      await enqueue(config.SQS_QUEUE_URL, {
         type: 'REVISE_CHAPTER',
         projectId,
         nodeId,
@@ -185,7 +186,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
   await repoLockService.release(project.repoName);
 
   // Enqueue CONTINUITY_CHECK
-  await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+  await enqueue(config.SQS_QUEUE_URL, {
     type: 'CONTINUITY_CHECK',
     projectId,
     nodeId,
@@ -199,4 +200,6 @@ export const handler = withSQSHandler(async (workItem, context) => {
     wordCount,
     totalWordCount,
   });
-});
+}
+
+export const handler = withSQSHandler(handle);

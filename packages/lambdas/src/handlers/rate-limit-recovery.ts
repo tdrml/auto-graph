@@ -159,7 +159,7 @@ async function reEnqueueWork(
 
   switch (workerType) {
     case 'outliner': {
-      await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+      await enqueue(config.SQS_QUEUE_URL, {
         type: 'GENERATE_OUTLINE',
         projectId,
       });
@@ -167,7 +167,7 @@ async function reEnqueueWork(
     }
 
     case 'planner': {
-      await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+      await enqueue(config.SQS_QUEUE_URL, {
         type: 'PLAN_CHAPTERS',
         projectId,
       });
@@ -177,7 +177,7 @@ async function reEnqueueWork(
     case 'writer': {
       if (!nodeId) throw new Error(`Writer run ${run.runId} missing nodeId`);
       const node = await getNode(taskGraphService, projectId, nodeId);
-      await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+      await enqueue(config.SQS_QUEUE_URL, {
         type: 'TRIGGER_CHAPTER',
         projectId,
         nodeId,
@@ -190,7 +190,7 @@ async function reEnqueueWork(
       if (!nodeId) throw new Error(`Editor run ${run.runId} missing nodeId`);
       const node = await getNode(taskGraphService, projectId, nodeId);
       const prNumber = await lookupPrNumber(projectService, github, config, projectId, node.chapterNumber);
-      await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+      await enqueue(config.SQS_QUEUE_URL, {
         type: 'REVIEW_CHAPTER',
         projectId,
         nodeId,
@@ -203,7 +203,7 @@ async function reEnqueueWork(
       if (!nodeId) throw new Error(`Reviser run ${run.runId} missing nodeId`);
       const node = await getNode(taskGraphService, projectId, nodeId);
       const prNumber = await lookupPrNumber(projectService, github, config, projectId, node.chapterNumber);
-      await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+      await enqueue(config.SQS_QUEUE_URL, {
         type: 'REVISE_CHAPTER',
         projectId,
         nodeId,
@@ -216,7 +216,7 @@ async function reEnqueueWork(
 
     case 'continuity-checker': {
       if (!nodeId) throw new Error(`Continuity-checker run ${run.runId} missing nodeId`);
-      await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+      await enqueue(config.SQS_QUEUE_URL, {
         type: 'CONTINUITY_CHECK',
         projectId,
         nodeId,
@@ -225,7 +225,7 @@ async function reEnqueueWork(
     }
 
     case 'auditor': {
-      await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+      await enqueue(config.SQS_QUEUE_URL, {
         type: 'CONTINUITY_AUDIT',
         projectId,
       });

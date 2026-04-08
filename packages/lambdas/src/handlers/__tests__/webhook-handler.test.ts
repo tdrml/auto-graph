@@ -59,7 +59,7 @@ style:
 
 beforeEach(() => {
   process.env['GITHUB_WEBHOOK_SECRET'] = WEBHOOK_SECRET;
-  process.env['SQS_QUEUE_URL_PREFIX'] = QUEUE_URL_PREFIX;
+  process.env['SQS_QUEUE_URL'] = QUEUE_URL_PREFIX;
   vi.mocked(enqueue).mockClear();
 });
 

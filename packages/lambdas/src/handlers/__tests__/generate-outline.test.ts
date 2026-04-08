@@ -36,7 +36,7 @@ import { handler } from '../generate-outline.js';
 const baseEnv = {
   AWS_REGION: 'us-east-1',
   DYNAMODB_TABLE_PREFIX: 'test',
-  SQS_QUEUE_URL_PREFIX: 'https://sqs.us-east-1.amazonaws.com/123/test.fifo',
+  SQS_QUEUE_URL: 'https://sqs.us-east-1.amazonaws.com/123/test.fifo',
   ECS_CLUSTER_ARN: 'arn:aws:ecs:us-east-1:123:cluster/test',
   ECS_SUBNETS: 'subnet-abc',
   ECS_SECURITY_GROUPS: 'sg-abc',
@@ -246,7 +246,7 @@ describe('GENERATE_OUTLINE — happy path', () => {
 
     expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
     const [queueUrl, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
-    expect(queueUrl).toBe(baseEnv.SQS_QUEUE_URL_PREFIX);
+    expect(queueUrl).toBe(baseEnv.SQS_QUEUE_URL);
     expect(enqueuedItem.type).toBe('RECONCILE');
     if (enqueuedItem.type === 'RECONCILE') {
       expect(enqueuedItem.projectId).toBe('proj-123');

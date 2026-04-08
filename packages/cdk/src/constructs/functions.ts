@@ -32,52 +32,12 @@ export interface FunctionsProps {
   logLevel: string;
 }
 
-interface SqsHandlerConfig {
-  name: string;
-  timeout: number;
-}
-
-const SQS_HANDLERS: SqsHandlerConfig[] = [
-  { name: 'bootstrap-project', timeout: 60 },
-  { name: 'bootstrap-repo', timeout: 60 },
-  { name: 'generate-outline', timeout: 60 },
-  { name: 'plan-chapters', timeout: 60 },
-  { name: 'create-issues', timeout: 600 },
-  { name: 'trigger-chapter', timeout: 60 },
-  { name: 'trigger-next-chapter', timeout: 60 },
-  { name: 'reconcile', timeout: 120 },
-  { name: 'review-chapter', timeout: 60 },
-  { name: 'revise-chapter', timeout: 60 },
-  { name: 'merge-chapter', timeout: 60 },
-  { name: 'continuity-check', timeout: 60 },
-  { name: 'continuity-audit', timeout: 60 },
-  { name: 'final-review', timeout: 60 },
-];
-
-function toPascalCase(str: string): string {
-  return str
-    .split('-')
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join('');
-}
-
-// Handlers that launch ECS tasks — receive STATE_MACHINE_ARN env var
-const ECS_LAUNCHING_HANDLERS = new Set([
-  'generate-outline',
-  'plan-chapters',
-  'trigger-chapter',
-  'review-chapter',
-  'revise-chapter',
-  'continuity-check',
-  'continuity-audit',
-]);
-
 export class AutoGraphFunctions extends Construct {
   public readonly webhookHandler: NodejsFunction;
   public readonly reconcileEnqueuer: NodejsFunction;
   public readonly reconcileFn: NodejsFunction;
   public readonly recoveryFn: NodejsFunction;
-  private readonly ecsLaunchingFunctions: NodejsFunction[] = [];
+  public readonly dispatcherFn: NodejsFunction;
 
   constructor(scope: Construct, id: string, props: FunctionsProps) {
     super(scope, id);
@@ -105,7 +65,7 @@ export class AutoGraphFunctions extends Construct {
     // Common environment variables for all Lambda functions
     const commonEnv: Record<string, string> = {
       DYNAMODB_TABLE_PREFIX: prefix,
-      SQS_QUEUE_URL_PREFIX: queues.queueUrlPrefix,
+      SQS_QUEUE_URL: queues.queue.queueUrl,
       ECS_CLUSTER_ARN: compute.cluster.clusterArn,
       ECS_SUBNETS: Fn.join(',', vpc.privateSubnets.map((s) => s.subnetId)),
       ECS_SECURITY_GROUPS: compute.taskSecurityGroup.securityGroupId,
@@ -166,55 +126,37 @@ export class AutoGraphFunctions extends Construct {
       environment: commonEnv,
     });
 
-    // Create SQS-triggered handlers — each wired to its own dedicated queue
-    const sqsFunctions: NodejsFunction[] = [];
-    let reconcileFn: NodejsFunction | undefined;
-    for (const config of SQS_HANDLERS) {
-      const fn = new NodejsFunction(this, `${toPascalCase(config.name)}Fn`, {
-        entry: path.join(handlersDir, `${config.name}.ts`),
-        handler: 'handler',
-        runtime: lambda.Runtime.NODEJS_20_X,
-        timeout: Duration.seconds(config.timeout),
-        memorySize: 256,
-        bundling,
-        environment: commonEnv,
-      });
+    // Create single dispatcher Lambda — routes SQS messages by workItem.type
+    // and handles Step Functions direct invocations for reconcile polling.
+    // Uses the maximum timeout (600s) across all handler types.
+    this.dispatcherFn = new NodejsFunction(this, 'DispatcherFn', {
+      entry: path.join(handlersDir, 'dispatcher.ts'),
+      handler: 'handler',
+      runtime: lambda.Runtime.NODEJS_20_X,
+      timeout: Duration.seconds(600),
+      memorySize: 256,
+      bundling,
+      environment: commonEnv,
+    });
 
-      // Wire to per-handler queue (1:1 mapping)
-      const handlerQueue = queues.queues.get(config.name as Parameters<typeof queues.queues.get>[0]);
-      if (!handlerQueue) {
-        throw new Error(`No queue found for handler: ${config.name}`);
-      }
+    // Wire dispatcher to the single consolidated queue
+    this.dispatcherFn.addEventSource(
+      new SqsEventSource(queues.queue, {
+        batchSize: 1,
+        reportBatchItemFailures: true,
+      }),
+    );
 
-      fn.addEventSource(
-        new SqsEventSource(handlerQueue, {
-          batchSize: 1,
-          reportBatchItemFailures: true,
-        }),
-      );
-
-      if (config.name === 'reconcile') {
-        reconcileFn = fn;
-      }
-
-      if (ECS_LAUNCHING_HANDLERS.has(config.name)) {
-        this.ecsLaunchingFunctions.push(fn);
-      }
-
-      sqsFunctions.push(fn);
-    }
-
-    if (reconcileFn === undefined) {
-      throw new Error('reconcile function was not created');
-    }
-    this.reconcileFn = reconcileFn;
+    // The dispatcher also serves as the reconcile function for Step Functions
+    // orchestration (it detects SQS vs direct invocation and routes accordingly)
+    this.reconcileFn = this.dispatcherFn;
 
     // Grant permissions to all Lambda functions
     const allFunctions: lambda.IFunction[] = [
       this.webhookHandler,
       this.reconcileEnqueuer,
       this.recoveryFn,
-      ...sqsFunctions,
+      this.dispatcherFn,
     ];
 
     for (const fn of allFunctions) {
@@ -224,37 +166,43 @@ export class AutoGraphFunctions extends Construct {
   }
 
   /**
-   * Sets the ENSURE_NAT_LAMBDA_ARN environment variable on all Lambda functions
-   * that launch ECS tasks and grants lambda:InvokeFunction permission so each
-   * handler can start the shared NAT instance before running Fargate tasks.
+   * Sets the ENSURE_NAT_LAMBDA_ARN environment variable on the dispatcher
+   * Lambda (which handles all ECS-launching work item types) and grants
+   * lambda:InvokeFunction permission.
    */
   public setEnsureNatLambdaArn(arn: string): void {
-    for (const fn of this.ecsLaunchingFunctions) {
-      fn.addEnvironment('ENSURE_NAT_LAMBDA_ARN', arn);
-      fn.addToRolePolicy(
-        new iam.PolicyStatement({
-          actions: ['lambda:InvokeFunction'],
-          resources: [arn],
-        }),
-      );
-    }
+    this.dispatcherFn.addEnvironment('ENSURE_NAT_LAMBDA_ARN', arn);
+    this.dispatcherFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['lambda:InvokeFunction'],
+        resources: [arn],
+      }),
+    );
   }
 
   /**
-   * Sets the STATE_MACHINE_ARN environment variable on all Lambda functions that
-   * launch ECS tasks, enabling them to start Step Functions executions.
-   * Also grants the necessary states:StartExecution permission.
+   * Sets the STATE_MACHINE_ARN environment variable on the dispatcher Lambda,
+   * enabling it to start Step Functions executions for ECS task polling.
+   *
+   * The dispatcher is also the reconcileFn invoked by the SFN, so referencing
+   * the SFN's ARN token would create a CFn cyclic dependency. We break the
+   * cycle by constructing the ARN from the known state machine name.
    */
-  public setStateMachineArn(arn: string): void {
-    for (const fn of this.ecsLaunchingFunctions) {
-      fn.addEnvironment('STATE_MACHINE_ARN', arn);
-      fn.addToRolePolicy(
-        new iam.PolicyStatement({
-          actions: ['states:StartExecution'],
-          resources: [arn],
-        }),
-      );
-    }
+  public setStateMachineArn(stateMachineName: string): void {
+    const stack = Stack.of(this);
+    const arn = stack.formatArn({
+      service: 'states',
+      resource: 'stateMachine',
+      resourceName: stateMachineName,
+      arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+    });
+    this.dispatcherFn.addEnvironment('STATE_MACHINE_ARN', arn);
+    this.dispatcherFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['states:StartExecution'],
+        resources: [arn],
+      }),
+    );
   }
 
   /**
@@ -271,7 +219,8 @@ export class AutoGraphFunctions extends Construct {
     waiterName: string,
     alertsTopicArn: string,
   ): void {
-    // Reconcile Lambda — safe to use the token; reconcile isn't referenced by the waiter SFN.
+    // Reconcile (dispatcher) Lambda — safe to use the token; reconcile isn't
+    // referenced by the waiter SFN.
     this.reconcileFn.addEnvironment('RATE_LIMIT_WAITER_ARN', waiterArn);
     this.reconcileFn.addEnvironment('ALERTS_TOPIC_ARN', alertsTopicArn);
     this.reconcileFn.addToRolePolicy(
@@ -324,10 +273,8 @@ export class AutoGraphFunctions extends Construct {
     database.taskOutputsTable.grantReadWriteData(fn);
     database.repoLocksTable.grantReadWriteData(fn);
 
-    // SQS send messages — grant on all queues (handlers enqueue to any type)
-    for (const queue of queues.queues.values()) {
-      queue.grantSendMessages(fn);
-    }
+    // SQS send messages — single consolidated queue
+    queues.queue.grantSendMessages(fn);
 
     const taskDefArns = [...compute.taskDefinitions.values()].map(
       (td) => td.taskDefinitionArn,

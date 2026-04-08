@@ -19,7 +19,7 @@ beforeEach(() => {
 const config: EnvironmentConfig = {
   AWS_REGION: 'us-east-1',
   DYNAMODB_TABLE_PREFIX: 'test',
-  SQS_QUEUE_URL_PREFIX: 'https://sqs.us-east-1.amazonaws.com/123',
+  SQS_QUEUE_URL: 'https://sqs.us-east-1.amazonaws.com/123',
   ECS_CLUSTER_ARN: 'arn:aws:ecs:us-east-1:123:cluster/main',
   ECS_SUBNETS: 'subnet-aaa, subnet-bbb',
   ECS_SECURITY_GROUPS: 'sg-aaa',

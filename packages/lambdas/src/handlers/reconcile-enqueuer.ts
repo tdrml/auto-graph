@@ -56,7 +56,7 @@ export const handler = async (_event: unknown): Promise<void> => {
   logger.info('Sweep 1: stalled runs', { count: stalledRuns.length });
 
   for (const run of stalledRuns) {
-    await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+    await enqueue(config.SQS_QUEUE_URL, {
       type: 'RECONCILE',
       projectId: run.projectId,
       runId: run.runId,
@@ -130,7 +130,7 @@ export const handler = async (_event: unknown): Promise<void> => {
       // status, and enqueue the appropriate downstream message).
       const timeBucket = Math.floor(Date.now() / HEARTBEAT_BUCKET_MS);
       await enqueue(
-        config.SQS_QUEUE_URL_PREFIX,
+        config.SQS_QUEUE_URL,
         {
           type: 'RECONCILE',
           projectId: project.projectId,
@@ -182,7 +182,7 @@ export const handler = async (_event: unknown): Promise<void> => {
       // Project is stalled — re-enqueue TRIGGER_NEXT_CHAPTER
       const timeBucket = Math.floor(Date.now() / HEARTBEAT_BUCKET_MS);
       await enqueue(
-        config.SQS_QUEUE_URL_PREFIX,
+        config.SQS_QUEUE_URL,
         { type: 'TRIGGER_NEXT_CHAPTER', projectId: project.projectId },
         { deduplicationId: `stalled-project-${project.projectId}-${timeBucket}` },
       );

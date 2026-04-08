@@ -14,9 +14,10 @@ import {
 } from '@auto-graph/core';
 import { SNSClient, PublishCommand } from '@aws-sdk/client-sns';
 import { SFNClient, StartExecutionCommand } from '@aws-sdk/client-sfn';
-import type { TaskNode, TaskGraphEdge, RepoRef, GitHubClient, Logger } from '@auto-graph/core';
+import type { TaskNode, TaskGraphEdge, RepoRef, GitHubClient, Logger, WorkItem } from '@auto-graph/core';
 import type { SQSEvent, SQSBatchResponse } from 'aws-lambda';
 import { withSQSHandler, getECSTaskStatus } from '../shared/index.js';
+import type { HandlerContext } from '../shared/index.js';
 
 // ---------------------------------------------------------------------------
 // Parser for notes/task-graph.json produced by the planner ECS task
@@ -176,7 +177,7 @@ interface StepFunctionsInput {
   projectId: string;
 }
 
-async function handleStepFunctions(
+export async function handleStepFunctions(
   event: StepFunctionsInput,
 ): Promise<{ status: string }> {
   const config = loadEnvironmentConfig();
@@ -191,7 +192,7 @@ async function handleStepFunctions(
   }
 
   // Task completed — enqueue a RECONCILE so the SQS handler processes the result
-  await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+  await enqueue(config.SQS_QUEUE_URL, {
     type: 'RECONCILE',
     projectId: event.projectId,
     runId: event.runId,
@@ -204,7 +205,7 @@ async function handleStepFunctions(
 // SQS handler — full reconcile logic
 // ---------------------------------------------------------------------------
 
-const sqsHandler = withSQSHandler(async (workItem, context) => {
+export async function handle(workItem: WorkItem, context: HandlerContext): Promise<void> {
   const { logger, config } = context;
 
   if (workItem.type !== 'RECONCILE') {
@@ -398,7 +399,7 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
         );
         logger.info('Created GitHub issue for auditor failure', { projectId, runId });
 
-        await enqueue(config.SQS_QUEUE_URL_PREFIX, { type: 'FINAL_REVIEW', projectId });
+        await enqueue(config.SQS_QUEUE_URL, { type: 'FINAL_REVIEW', projectId });
         logger.info('Enqueued FINAL_REVIEW despite auditor failure (feed-forward)', {
           projectId, runId,
         });
@@ -417,7 +418,7 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
             });
 
             if (agentRun.workerType === 'continuity-checker') {
-              await enqueue(config.SQS_QUEUE_URL_PREFIX, { type: 'TRIGGER_NEXT_CHAPTER', projectId });
+              await enqueue(config.SQS_QUEUE_URL, { type: 'TRIGGER_NEXT_CHAPTER', projectId });
               logger.info('Enqueued TRIGGER_NEXT_CHAPTER despite CC failure (feed-forward)', {
                 projectId, runId,
               });
@@ -432,7 +433,7 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
             if (failedAttempts <= MAX_TRANSIENT_RETRIES && node) {
               // Re-enqueue the work item for retry — do NOT mark node as FAILED
               const retried = await reEnqueueForRetry(
-                config.SQS_QUEUE_URL_PREFIX,
+                config.SQS_QUEUE_URL,
                 agentRun.workerType,
                 projectId,
                 agentRun.nodeId,
@@ -495,10 +496,10 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
         if (failedAttempts <= MAX_TRANSIENT_RETRIES) {
           let reEnqueued = false;
           if (agentRun.workerType === 'outliner') {
-            await enqueue(config.SQS_QUEUE_URL_PREFIX, { type: 'GENERATE_OUTLINE', projectId });
+            await enqueue(config.SQS_QUEUE_URL, { type: 'GENERATE_OUTLINE', projectId });
             reEnqueued = true;
           } else if (agentRun.workerType === 'planner') {
-            await enqueue(config.SQS_QUEUE_URL_PREFIX, { type: 'PLAN_CHAPTERS', projectId });
+            await enqueue(config.SQS_QUEUE_URL, { type: 'PLAN_CHAPTERS', projectId });
             reEnqueued = true;
           }
           if (reEnqueued) {
@@ -553,7 +554,7 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
         createdAt: now,
       });
 
-      await enqueue(config.SQS_QUEUE_URL_PREFIX, { type: 'PLAN_CHAPTERS', projectId });
+      await enqueue(config.SQS_QUEUE_URL, { type: 'PLAN_CHAPTERS', projectId });
 
       logger.info('Outliner succeeded, enqueued PLAN_CHAPTERS', { projectId, runId });
       break;
@@ -580,7 +581,7 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
         createdAt: now,
       });
 
-      await enqueue(config.SQS_QUEUE_URL_PREFIX, { type: 'CREATE_ISSUES', projectId });
+      await enqueue(config.SQS_QUEUE_URL, { type: 'CREATE_ISSUES', projectId });
 
       logger.info('Planner succeeded, enqueued CREATE_ISSUES', {
         projectId,
@@ -627,7 +628,7 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
       const MAX_WORD_COUNT_RETRIES = 3;
 
       if (valid) {
-        await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+        await enqueue(config.SQS_QUEUE_URL, {
           type: 'REVIEW_CHAPTER',
           projectId,
           nodeId,
@@ -647,7 +648,7 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
 
         if (writerAttempts >= MAX_WORD_COUNT_RETRIES) {
           // Accept the chapter despite word count — the editor will catch quality issues
-          await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+          await enqueue(config.SQS_QUEUE_URL, {
             type: 'REVIEW_CHAPTER',
             projectId,
             nodeId,
@@ -663,7 +664,7 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
             prNumber: pr.number,
           });
         } else {
-          await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+          await enqueue(config.SQS_QUEUE_URL, {
             type: 'TRIGGER_CHAPTER',
             projectId,
             nodeId,
@@ -743,7 +744,7 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
       }
 
       if (effectiveVerdict === 'APPROVED') {
-        await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+        await enqueue(config.SQS_QUEUE_URL, {
           type: 'MERGE_CHAPTER',
           projectId,
           nodeId,
@@ -767,7 +768,7 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
             : 'Changes requested by editor review.';
         const revisionRound = node.revisionRound + 1;
 
-        await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+        await enqueue(config.SQS_QUEUE_URL, {
           type: 'REVISE_CHAPTER',
           projectId,
           nodeId,
@@ -803,7 +804,7 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
       if (prs.length === 0) throw new Error(`No open PR found for branch: ${branchName}`);
       const pr = prs[0]!;
 
-      await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+      await enqueue(config.SQS_QUEUE_URL, {
         type: 'REVIEW_CHAPTER',
         projectId,
         nodeId,
@@ -826,7 +827,7 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
       // continuity-checker worker. Consumers read it from the repo directly, avoiding
       // DynamoDB's 400KB item size limit on the task graph (which contains all nodes).
 
-      await enqueue(config.SQS_QUEUE_URL_PREFIX, { type: 'TRIGGER_NEXT_CHAPTER', projectId });
+      await enqueue(config.SQS_QUEUE_URL, { type: 'TRIGGER_NEXT_CHAPTER', projectId });
 
       logger.info('Continuity checker succeeded, enqueued TRIGGER_NEXT_CHAPTER', {
         projectId,
@@ -838,7 +839,7 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
 
     case 'auditor': {
       // Auditor completed the full-book continuity audit — proceed to final review
-      await enqueue(config.SQS_QUEUE_URL_PREFIX, { type: 'FINAL_REVIEW', projectId });
+      await enqueue(config.SQS_QUEUE_URL, { type: 'FINAL_REVIEW', projectId });
 
       logger.info('Auditor succeeded, enqueued FINAL_REVIEW', {
         projectId,
@@ -853,7 +854,9 @@ const sqsHandler = withSQSHandler(async (workItem, context) => {
     runId,
     workerType: agentRun.workerType,
   });
-});
+}
+
+const sqsHandler = withSQSHandler(handle);
 
 // ---------------------------------------------------------------------------
 // Dual handler: detect SQS vs Step Functions invocation

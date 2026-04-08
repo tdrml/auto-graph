@@ -6,9 +6,11 @@ import {
   createGitHubClient,
   enqueue,
 } from '@auto-graph/core';
+import type { WorkItem } from '@auto-graph/core';
 import { withSQSHandler } from '../shared/index.js';
+import type { HandlerContext } from '../shared/index.js';
 
-export const handler = withSQSHandler(async (workItem, context) => {
+export async function handle(workItem: WorkItem, context: HandlerContext): Promise<void> {
   const { logger, config } = context;
 
   if (workItem.type !== 'BOOTSTRAP_PROJECT') {
@@ -77,7 +79,7 @@ export const handler = withSQSHandler(async (workItem, context) => {
   );
 
   // Enqueue the next pipeline step
-  await enqueue(config.SQS_QUEUE_URL_PREFIX, {
+  await enqueue(config.SQS_QUEUE_URL, {
     type: 'BOOTSTRAP_REPO',
     projectId,
     issueNumber,
@@ -87,4 +89,6 @@ export const handler = withSQSHandler(async (workItem, context) => {
   await projectService.updateStatus(projectId, 'BOOTSTRAPPING');
 
   logger.info('Bootstrap project complete', { projectId, repoName });
-});
+}
+
+export const handler = withSQSHandler(handle);

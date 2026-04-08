@@ -31,29 +31,18 @@ export class Monitoring extends Construct {
 
     const snsAction = new cw_actions.SnsAction(this.alertsTopic);
 
-    // Per-type DLQ alarms — each fires when any messages land in that handler's DLQ
-    const dlqAlarms: cloudwatch.Alarm[] = [];
-    for (const [type, dlq] of queues.dlqs) {
-      const alarm = new cloudwatch.Alarm(this, `Dlq${toPascalCase(type)}Alarm`, {
-        alarmName: `${prefix}-dlq-${type}`,
-        metric: dlq.metricApproximateNumberOfMessagesVisible({
-          period: Duration.minutes(5),
-        }),
-        threshold: 0,
-        evaluationPeriods: 1,
-        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
-        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
-      });
-      alarm.addAlarmAction(snsAction);
-      dlqAlarms.push(alarm);
-    }
-
-    // Composite alarm: fires when any per-type DLQ has messages
-    const compositeAlarm = new cloudwatch.CompositeAlarm(this, 'AnyDlqAlarm', {
-      compositeAlarmName: `${prefix}-any-dlq-messages`,
-      alarmRule: cloudwatch.AlarmRule.anyOf(...dlqAlarms),
+    // DLQ alarm — fires when any messages land in the dead letter queue
+    const dlqAlarm = new cloudwatch.Alarm(this, 'DlqAlarm', {
+      alarmName: `${prefix}-dlq-messages`,
+      metric: queues.dlq.metricApproximateNumberOfMessagesVisible({
+        period: Duration.minutes(5),
+      }),
+      threshold: 0,
+      evaluationPeriods: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
-    compositeAlarm.addAlarmAction(snsAction);
+    dlqAlarm.addAlarmAction(snsAction);
 
     // Alarm: Lambda error rate > 5% over 5 minutes (account-level aggregate)
     const lambdaErrors = new cloudwatch.Metric({
@@ -111,20 +100,6 @@ export class Monitoring extends Construct {
     });
     sfnFailureAlarm.addAlarmAction(snsAction);
 
-    // Collect all work queue metrics for dashboard
-    const workQueueMetrics: cloudwatch.IMetric[] = [];
-    const dlqMetrics: cloudwatch.IMetric[] = [];
-    for (const [, queue] of queues.queues) {
-      workQueueMetrics.push(
-        queue.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5) }),
-      );
-    }
-    for (const [, dlq] of queues.dlqs) {
-      dlqMetrics.push(
-        dlq.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5) }),
-      );
-    }
-
     // CloudWatch operational dashboard
     const dashboard = new cloudwatch.Dashboard(this, 'OperationalDashboard', {
       dashboardName: `${prefix}-operations`,
@@ -152,13 +127,21 @@ export class Monitoring extends Construct {
 
     dashboard.addWidgets(
       new cloudwatch.GraphWidget({
-        title: 'SQS Queue Depth (Work Queues)',
-        left: workQueueMetrics,
+        title: 'SQS Queue Depth (Work Queue)',
+        left: [
+          queues.queue.metricApproximateNumberOfMessagesVisible({
+            period: Duration.minutes(5),
+          }),
+        ],
         width: 12,
       }),
       new cloudwatch.GraphWidget({
-        title: 'SQS Queue Depth (DLQs)',
-        left: dlqMetrics,
+        title: 'SQS Queue Depth (DLQ)',
+        left: [
+          queues.dlq.metricApproximateNumberOfMessagesVisible({
+            period: Duration.minutes(5),
+          }),
+        ],
         width: 12,
       }),
     );
@@ -185,11 +168,4 @@ export class Monitoring extends Construct {
       }),
     );
   }
-}
-
-function toPascalCase(str: string): string {
-  return str
-    .split('-')
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join('');
 }

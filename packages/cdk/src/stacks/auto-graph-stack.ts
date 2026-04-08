@@ -113,8 +113,12 @@ export class AutoGraphStack extends Stack {
     );
     this.functions.setEnsureNatLambdaArn(ensureNatLambdaArn);
 
-    // Propagate the state machine ARN to all ECS-launching Lambda functions
-    this.functions.setStateMachineArn(this.orchestration.stateMachine.stateMachineArn);
+    // Propagate the state machine ARN to the dispatcher Lambda.
+    // Pass the known name (not the ARN token) to avoid a CFn cyclic dependency
+    // — the dispatcher is both the SFN-invoked reconcile function and the
+    // SFN-referencing ECS-launcher.
+    const ecsPollerName = `${prefix}-ecs-poller`;
+    this.functions.setStateMachineArn(ecsPollerName);
 
     // Wire the rate-limit circuit breaker ARNs to reconcile + recovery Lambdas.
     // Pass the literal waiter name to avoid a CFn cyclic dependency — the

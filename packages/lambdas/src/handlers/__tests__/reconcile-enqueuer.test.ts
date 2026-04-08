@@ -20,7 +20,7 @@ import { handler } from '../reconcile-enqueuer.js';
 const baseEnv = {
   AWS_REGION: 'us-east-1',
   DYNAMODB_TABLE_PREFIX: 'test',
-  SQS_QUEUE_URL_PREFIX: 'https://sqs.us-east-1.amazonaws.com/123/test.fifo',
+  SQS_QUEUE_URL: 'https://sqs.us-east-1.amazonaws.com/123/test.fifo',
   ECS_CLUSTER_ARN: 'arn:aws:ecs:us-east-1:123:cluster/test',
   ECS_SUBNETS: 'subnet-abc',
   ECS_SECURITY_GROUPS: 'sg-abc',
@@ -173,7 +173,7 @@ describe('reconcile-enqueuer — stalled runs sweep', () => {
 
     expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
     const [queueUrl, workItem] = vi.mocked(enqueue).mock.calls[0]!;
-    expect(queueUrl).toBe(baseEnv.SQS_QUEUE_URL_PREFIX);
+    expect(queueUrl).toBe(baseEnv.SQS_QUEUE_URL);
     expect(workItem).toEqual({
       type: 'RECONCILE',
       projectId: 'proj-xyz',

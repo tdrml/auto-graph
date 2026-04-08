@@ -35,7 +35,7 @@ const validProjectConfig = {
 const validEnv = {
   AWS_REGION: 'us-east-1',
   DYNAMODB_TABLE_PREFIX: 'auto-graph-',
-  SQS_QUEUE_URL_PREFIX: 'https://sqs.us-east-1.amazonaws.com/123456789/auto-graph-',
+  SQS_QUEUE_URL: 'https://sqs.us-east-1.amazonaws.com/123456789/auto-graph-',
   ECS_CLUSTER_ARN: 'arn:aws:ecs:us-east-1:123456789:cluster/auto-graph',
   ECS_SUBNETS: 'subnet-abc,subnet-def',
   ECS_SECURITY_GROUPS: 'sg-abc123',
@@ -319,7 +319,7 @@ describe('loadEnvironmentConfig', () => {
     const required = [
       'AWS_REGION',
       'DYNAMODB_TABLE_PREFIX',
-      'SQS_QUEUE_URL_PREFIX',
+      'SQS_QUEUE_URL',
       'ECS_CLUSTER_ARN',
       'ECS_SUBNETS',
       'ECS_SECURITY_GROUPS',
