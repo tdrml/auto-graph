@@ -117,8 +117,8 @@ export class GitHubClient {
       repoName,
     };
 
-    // Use the Contents API exclusively — the Git Data API (createTree)
-    // returns persistent 404s from Lambda on newly created repos.
+    // Commit all scaffold files atomically via the Git Data API.
+    // Repos are created with auto_init:true so the main branch exists.
     const files: Array<{ path: string; content: string }> = [
       { path: 'manuscript/.gitkeep', content: '' },
       { path: 'outline/.gitkeep', content: '' },
@@ -133,15 +133,7 @@ export class GitHubClient {
       { path: 'scripts/generate_audiobook.py', content: generateAudiobookPy(projectConfig.genre) },
     ];
 
-    for (const file of files) {
-      await this.octokit.repos.createOrUpdateFileContents({
-        owner: repo.owner,
-        repo: repo.repo,
-        path: file.path,
-        message: `scaffold: add ${file.path}`,
-        content: Buffer.from(file.content).toString('base64'),
-      });
-    }
+    await this.commitFiles(repo, files, 'scaffold: initialize project structure');
 
     log.info('github.createScaffold.done', { ...repo });
   }

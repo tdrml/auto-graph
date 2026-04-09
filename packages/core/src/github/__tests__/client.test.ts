@@ -159,52 +159,60 @@ describe('GitHubClient.createScaffold', () => {
   };
 
   beforeEach(() => {
-    mockOctokit.repos.createOrUpdateFileContents.mockResolvedValue({ data: {} });
+    mockOctokit.git.getRef.mockResolvedValue({
+      data: { object: { sha: 'base-sha' } },
+    });
+    mockOctokit.git.getCommit.mockResolvedValue({
+      data: { tree: { sha: 'tree-sha' } },
+    });
+    mockOctokit.git.createTree.mockResolvedValue({
+      data: { sha: 'new-tree-sha' },
+    });
+    mockOctokit.git.createCommit.mockResolvedValue({
+      data: { sha: 'new-commit-sha' },
+    });
+    mockOctokit.git.updateRef.mockResolvedValue({ data: {} });
   });
 
-  it('creates all scaffold files via the Contents API', async () => {
+  it('commits all scaffold files atomically via the Git Data API', async () => {
     await client.createScaffold(repo, projectConfig);
 
-    // Should create 11 files via Contents API (workflow file excluded —
-    // the Contents API requires the 'workflow' OAuth scope for .github/workflows/)
-    expect(mockOctokit.repos.createOrUpdateFileContents).toHaveBeenCalledTimes(11);
+    expect(mockOctokit.git.createTree).toHaveBeenCalledTimes(1);
+    const treeCall = mockOctokit.git.createTree.mock.calls[0]![0] as { tree: Array<{ path: string }> };
+    const paths = treeCall.tree.map((t) => t.path);
 
-    const calls = mockOctokit.repos.createOrUpdateFileContents.mock.calls.map(
-      (c: unknown[]) => (c[0] as { path: string }).path,
-    );
-    expect(calls).toContain('manuscript/.gitkeep');
-    expect(calls).toContain('outline/.gitkeep');
-    expect(calls).toContain('README.md');
-    expect(calls).toContain('PUBLISHING.md');
-    expect(calls).toContain('style.css');
-    expect(calls).not.toContain('.github/workflows/build-book.yml');
+    expect(paths).toContain('manuscript/.gitkeep');
+    expect(paths).toContain('outline/.gitkeep');
+    expect(paths).toContain('README.md');
+    expect(paths).toContain('PUBLISHING.md');
+    expect(paths).toContain('style.css');
+    expect(paths).toHaveLength(11);
 
-    // Should NOT use the Git Data API
-    expect(mockOctokit.git.createTree).not.toHaveBeenCalled();
-    expect(mockOctokit.git.createCommit).not.toHaveBeenCalled();
+    expect(mockOctokit.git.createCommit).toHaveBeenCalledTimes(1);
+    expect(mockOctokit.git.updateRef).toHaveBeenCalledTimes(1);
+    // Should NOT use the per-file Contents API
+    expect(mockOctokit.repos.createOrUpdateFileContents).not.toHaveBeenCalled();
   });
 
   it('includes project metadata in README.md content', async () => {
     await client.createScaffold(repo, projectConfig);
 
-    const readmeCall = mockOctokit.repos.createOrUpdateFileContents.mock.calls.find(
-      (c: unknown[]) => (c[0] as { path: string }).path === 'README.md',
-    );
-    const content = Buffer.from((readmeCall![0] as { content: string }).content, 'base64').toString();
-    expect(content).toContain('My Great Novel');
-    expect(content).toContain('NOVEL');
-    expect(content).toContain('proj-001');
+    const treeCall = mockOctokit.git.createTree.mock.calls[0]![0] as {
+      tree: Array<{ path: string; content: string }>;
+    };
+    const readme = treeCall.tree.find((t) => t.path === 'README.md')!;
+    expect(readme.content).toContain('My Great Novel');
+    expect(readme.content).toContain('NOVEL');
+    expect(readme.content).toContain('proj-001');
   });
 
   it('includes publishing files with project-specific content', async () => {
     await client.createScaffold(repo, projectConfig);
 
-    const getContent = (path: string) => {
-      const call = mockOctokit.repos.createOrUpdateFileContents.mock.calls.find(
-        (c: unknown[]) => (c[0] as { path: string }).path === path,
-      );
-      return Buffer.from((call![0] as { content: string }).content, 'base64').toString();
+    const treeCall = mockOctokit.git.createTree.mock.calls[0]![0] as {
+      tree: Array<{ path: string; content: string }>;
     };
+    const getContent = (path: string) => treeCall.tree.find((t) => t.path === path)!.content;
 
     expect(getContent('metadata.yaml')).toContain('My Great Novel');
     expect(getContent('metadata.yaml')).toContain('Quinn Halbrook');
