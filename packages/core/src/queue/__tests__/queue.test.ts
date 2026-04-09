@@ -153,7 +153,7 @@ describe('enqueue', () => {
     await enqueue(queueUrl, item, undefined, client);
 
     const calls = sqsMock.commandCalls(SendMessageCommand);
-    expect(calls[0]!.args[0].input.MessageGroupId).toBe('proj-42');
+    expect(calls[0]!.args[0].input.MessageGroupId).toBe('proj-42-PLAN_CHAPTERS');
   });
 
   it('defaults MessageGroupId to "global" for RECONCILE_SWEEP', async () => {

@@ -30,7 +30,11 @@ export async function enqueue(
   const client = sqsClient ?? new SQSClient({});
 
   const projectId = getProjectId(workItem);
-  const messageGroupId = options?.messageGroupId ?? projectId ?? 'global';
+  // Include the work item type in the group ID so different handler types
+  // can be processed concurrently within a single FIFO queue — matching the
+  // behaviour of the original per-handler queue design.
+  const defaultGroupId = projectId ? `${projectId}-${workItem.type}` : 'global';
+  const messageGroupId = options?.messageGroupId ?? defaultGroupId;
   const deduplicationId =
     options?.deduplicationId ??
     `${workItem.type}-${projectId ?? 'global'}-${Date.now()}`;
