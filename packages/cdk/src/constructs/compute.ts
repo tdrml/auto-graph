@@ -1,8 +1,10 @@
 import { Construct } from 'constructs';
+import { Stack } from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as ecr from 'aws-cdk-lib/aws-ecr';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
+import * as iam from 'aws-cdk-lib/aws-iam';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 
 export interface ComputeProps {
@@ -80,6 +82,20 @@ export class ComputeCluster extends Construct {
 
       // Grant read access to task outputs table (worker fetches system prompt from DynamoDB)
       taskOutputsTable.grantReadData(taskDef.taskRole);
+
+      // Grant read access to this worker's model-selection SSM parameter.
+      // Value is managed out-of-band via `aws ssm put-parameter` so operators
+      // can tune model per worker type (e.g. sonnet for planner, opus for
+      // writer) without a CDK redeploy.
+      const stack = Stack.of(this);
+      taskDef.taskRole.addToPrincipalPolicy(
+        new iam.PolicyStatement({
+          actions: ['ssm:GetParameter'],
+          resources: [
+            `arn:aws:ssm:${stack.region}:${stack.account}:parameter/auto-graph/worker-model/${config.name}`,
+          ],
+        }),
+      );
 
       taskDef.addContainer(toPascalCase(config.name), {
         containerName: config.name,

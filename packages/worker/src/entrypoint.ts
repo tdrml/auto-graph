@@ -133,14 +133,36 @@ const RATE_LIMIT_PATTERNS = [
 /** Exit code signalling a rate/usage limit (distinct from generic failure). */
 export const RATE_LIMIT_EXIT_CODE = 10;
 
-export function runClaude(systemPrompt: string, cwd: string): number {
+/**
+ * Resolves the Claude model for this worker. Tries SSM first
+ * (`/auto-graph/worker-model/{workerType}`, tunable at runtime without
+ * redeploy), then `CLAUDE_MODEL` env var, then falls back to the bare `opus`
+ * alias which resolves to the latest Opus on the Anthropic API.
+ */
+export async function resolveClaudeModel(workerType: string): Promise<string> {
+  const paramName = `/auto-graph/worker-model/${workerType}`;
+  try {
+    const { SSMClient, GetParameterCommand } = await import('@aws-sdk/client-ssm');
+    const client = new SSMClient({});
+    const res = await client.send(new GetParameterCommand({ Name: paramName }));
+    const value = res.Parameter?.Value?.trim();
+    if (value) return value;
+  } catch (err) {
+    console.warn(
+      `[entrypoint] SSM lookup failed for ${paramName}, falling back: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  return process.env['CLAUDE_MODEL'] ?? 'opus';
+}
+
+export function runClaude(systemPrompt: string, cwd: string, model?: string): number {
   // Write the prompt to a temp file and pipe it via stdin to avoid E2BIG
   // when the prompt + environment variables exceed the OS argument-list
   // limit (~128 KB stack-size dependent).
   const promptFile = join(cwd, '.claude-prompt.txt');
   writeFileSync(promptFile, systemPrompt, 'utf-8');
 
-  const model = process.env['CLAUDE_MODEL'] ?? 'claude-opus-4-6';
+  const resolvedModel = model ?? process.env['CLAUDE_MODEL'] ?? 'opus';
   const stdoutCapture = join(tmpdir(), `ag-stdout-${Date.now()}.log`);
 
   // Use tee to stream stdout in real-time to CloudWatch while capturing a
@@ -148,7 +170,7 @@ export function runClaude(systemPrompt: string, cwd: string): number {
   // code despite the pipeline.
   const { exitCode, stderr } = spawnWithStderr(
     'bash',
-    ['-c', `cat "${promptFile}" | claude -p --dangerously-skip-permissions --model ${model} | tee "${stdoutCapture}"; exit \${PIPESTATUS[1]}`],
+    ['-c', `cat "${promptFile}" | claude -p --dangerously-skip-permissions --model ${resolvedModel} | tee "${stdoutCapture}"; exit \${PIPESTATUS[1]}`],
     { cwd, env: { ...process.env } },
   );
 
@@ -185,8 +207,9 @@ export async function main(): Promise<void> {
   if (env.DRY_RUN === 'true') {
     console.log('[dry-run] Skipping Claude invocation');
   } else {
-    console.log(`[entrypoint] Launching Claude CLI (model=${process.env['CLAUDE_MODEL'] ?? 'claude-opus-4-6'}, cwd=${repoDir})`);
-    exitCode = runClaude(systemPrompt, repoDir);
+    const model = await resolveClaudeModel(env.WORKER_TYPE);
+    console.log(`[entrypoint] Launching Claude CLI (model=${model}, cwd=${repoDir})`);
+    exitCode = runClaude(systemPrompt, repoDir, model);
     console.log(`[entrypoint] Claude CLI exited with code ${exitCode}`);
   }
 

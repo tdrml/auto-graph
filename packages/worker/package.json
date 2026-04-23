@@ -15,6 +15,7 @@
     "clean": "rm -rf dist tsconfig.tsbuildinfo"
   },
   "dependencies": {
-    "@auto-graph/core": "workspace:*"
+    "@auto-graph/core": "workspace:*",
+    "@aws-sdk/client-ssm": "^3.0.0"
   }
 }

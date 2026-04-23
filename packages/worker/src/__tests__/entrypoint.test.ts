@@ -33,6 +33,18 @@ vi.mock('@auto-graph/core', () => ({
   TaskOutputService: MockTaskOutputService,
 }));
 
+const { mockSsmSend, MockSSMClient, MockGetParameterCommand } = vi.hoisted(() => {
+  const mockSsmSend = vi.fn();
+  const MockSSMClient = vi.fn().mockImplementation(() => ({ send: mockSsmSend }));
+  const MockGetParameterCommand = vi.fn().mockImplementation((input: unknown) => ({ input }));
+  return { mockSsmSend, MockSSMClient, MockGetParameterCommand };
+});
+
+vi.mock('@aws-sdk/client-ssm', () => ({
+  SSMClient: MockSSMClient,
+  GetParameterCommand: MockGetParameterCommand,
+}));
+
 vi.mock('../workers/outliner.js', () => ({
   prepare: vi.fn().mockResolvedValue(undefined),
   finalize: vi.fn().mockResolvedValue(undefined),
@@ -79,6 +91,7 @@ import {
   cloneRepo,
   decodeSystemPrompt,
   resolveSystemPrompt,
+  resolveClaudeModel,
   runClaude,
 } from '../entrypoint.js';
 
@@ -94,11 +107,12 @@ const baseEnv: Record<string, string> = {
 beforeEach(() => {
   vi.clearAllMocks();
   mockGetByRun.mockReset();
+  mockSsmSend.mockReset();
   mockCreateDynamoClient.mockReturnValue({});
   MockTaskOutputService.mockReturnValue(mockTaskOutputServiceInstance);
 
   for (const key of Object.keys(process.env)) {
-    if (key in baseEnv || key === 'RUN_ID' || key === 'CHAPTER_NUMBER' || key === 'BRANCH_NAME' || key === 'PR_NUMBER' || key === 'DRY_RUN' || key === 'AWS_REGION' || key === 'DYNAMODB_TABLE_PREFIX') {
+    if (key in baseEnv || key === 'RUN_ID' || key === 'CHAPTER_NUMBER' || key === 'BRANCH_NAME' || key === 'PR_NUMBER' || key === 'DRY_RUN' || key === 'AWS_REGION' || key === 'DYNAMODB_TABLE_PREFIX' || key === 'CLAUDE_MODEL') {
       delete process.env[key];
     }
   }
@@ -318,7 +332,7 @@ describe('runClaude', () => {
     );
     expect(vi.mocked(spawnWithStderr)).toHaveBeenCalledWith(
       'bash',
-      ['-c', expect.stringContaining('claude -p --dangerously-skip-permissions --model claude-opus-4-6')],
+      ['-c', expect.stringContaining('claude -p --dangerously-skip-permissions --model opus')],
       expect.objectContaining({ cwd: '/tmp/repo' }),
     );
     // Verify tee is in the command for real-time streaming + capture
@@ -357,6 +371,67 @@ describe('runClaude', () => {
     });
     const exitCode = runClaude('my prompt', '/tmp/repo');
     expect(exitCode).toBe(1);
+  });
+
+  it('uses the model parameter when provided', () => {
+    vi.mocked(spawnWithStderr).mockReturnValue({ exitCode: 0, stderr: '' });
+    runClaude('my prompt', '/tmp/repo', 'sonnet');
+    expect(vi.mocked(spawnWithStderr)).toHaveBeenCalledWith(
+      'bash',
+      ['-c', expect.stringContaining('--model sonnet')],
+      expect.anything(),
+    );
+  });
+
+  it('falls back to CLAUDE_MODEL env when no parameter passed', () => {
+    vi.mocked(spawnWithStderr).mockReturnValue({ exitCode: 0, stderr: '' });
+    process.env['CLAUDE_MODEL'] = 'claude-opus-4-7';
+    runClaude('my prompt', '/tmp/repo');
+    expect(vi.mocked(spawnWithStderr)).toHaveBeenCalledWith(
+      'bash',
+      ['-c', expect.stringContaining('--model claude-opus-4-7')],
+      expect.anything(),
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// resolveClaudeModel
+// ---------------------------------------------------------------------------
+
+describe('resolveClaudeModel', () => {
+  it('returns the SSM parameter value when present', async () => {
+    mockSsmSend.mockResolvedValueOnce({ Parameter: { Value: 'sonnet' } });
+    const model = await resolveClaudeModel('planner');
+    expect(model).toBe('sonnet');
+    expect(MockGetParameterCommand).toHaveBeenCalledWith({ Name: '/auto-graph/worker-model/planner' });
+  });
+
+  it('trims whitespace from the SSM value', async () => {
+    mockSsmSend.mockResolvedValueOnce({ Parameter: { Value: '  haiku\n' } });
+    expect(await resolveClaudeModel('editor')).toBe('haiku');
+  });
+
+  it('falls back to CLAUDE_MODEL env when SSM returns empty value', async () => {
+    mockSsmSend.mockResolvedValueOnce({ Parameter: { Value: '' } });
+    process.env['CLAUDE_MODEL'] = 'claude-opus-4-7';
+    expect(await resolveClaudeModel('writer')).toBe('claude-opus-4-7');
+  });
+
+  it('falls back to CLAUDE_MODEL env when SSM throws', async () => {
+    mockSsmSend.mockRejectedValueOnce(new Error('ParameterNotFound'));
+    process.env['CLAUDE_MODEL'] = 'claude-sonnet-4-6';
+    expect(await resolveClaudeModel('writer')).toBe('claude-sonnet-4-6');
+  });
+
+  it('falls back to "opus" alias when SSM throws and no env override', async () => {
+    mockSsmSend.mockRejectedValueOnce(new Error('AccessDenied'));
+    expect(await resolveClaudeModel('outliner')).toBe('opus');
+  });
+
+  it('falls back to "opus" alias when SSM returns no Parameter field', async () => {
+    mockSsmSend.mockResolvedValueOnce({});
+    expect(await resolveClaudeModel('auditor')).toBe('opus');
   });
 });
 
