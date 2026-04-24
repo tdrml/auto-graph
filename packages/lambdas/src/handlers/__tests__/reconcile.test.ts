@@ -782,6 +782,24 @@ describe('RECONCILE — editor success (approved)', () => {
       expect(enqueuedItem.prNumber).toBe(7);
     }
   });
+
+  // Regression: a stale editor RECONCILE that arrived after the PR was merged
+  // used to throw `No open PR found`, retry 3× over 33 minutes (660 s vis ×
+  // 3), then DLQ — locking the FIFO group and stalling the whole pipeline.
+  // Treat empty PR list + node.status===MERGED as a no-op.
+  it('skips cleanly when PR is already merged (stale RECONCILE)', async () => {
+    mockGitHubClientMethods.listPullRequests.mockResolvedValueOnce([]);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce({
+      ...validTaskGraph,
+      nodes: [{ ...validTaskGraph.nodes[0]!, status: 'MERGED' as const }],
+    });
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
+    expect(mockGitHubClientMethods.listPRReviews).not.toHaveBeenCalled();
+  });
 });
 
 // ---------------------------------------------------------------------------

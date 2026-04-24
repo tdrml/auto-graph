@@ -649,7 +649,18 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
       const branchName = `chapter-${paddedChapter}`;
 
       const prs = await github.listPullRequests(repo, branchName);
-      if (prs.length === 0) throw new Error(`No open PR found for branch: ${branchName}`);
+      if (prs.length === 0) {
+        // The chapter was already merged before this RECONCILE arrived. Without
+        // this guard, the throw below would put the message into a 33-minute
+        // retry-then-DLQ cycle that locks the FIFO group and stalls the pipeline.
+        if (node.status === 'MERGED') {
+          logger.info('Stale writer RECONCILE: PR already merged, skipping', {
+            projectId, runId, nodeId, branchName,
+          });
+          break;
+        }
+        throw new Error(`No open PR found for branch: ${branchName}`);
+      }
       const pr = prs[0]!;
 
       // Fetch chapter content from the branch
@@ -738,7 +749,15 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
       const branchName = `chapter-${paddedChapter}`;
 
       const prs = await github.listPullRequests(repo, branchName);
-      if (prs.length === 0) throw new Error(`No open PR found for branch: ${branchName}`);
+      if (prs.length === 0) {
+        if (node.status === 'MERGED') {
+          logger.info('Stale editor RECONCILE: PR already merged, skipping', {
+            projectId, runId, nodeId, branchName,
+          });
+          break;
+        }
+        throw new Error(`No open PR found for branch: ${branchName}`);
+      }
       const pr = prs[0]!;
 
       const reviews = await github.listPRReviews(repo, pr.number);
@@ -845,7 +864,15 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
       const branchName = `chapter-${paddedChapter}`;
 
       const prs = await github.listPullRequests(repo, branchName);
-      if (prs.length === 0) throw new Error(`No open PR found for branch: ${branchName}`);
+      if (prs.length === 0) {
+        if (node.status === 'MERGED') {
+          logger.info('Stale reviser RECONCILE: PR already merged, skipping', {
+            projectId, runId, nodeId, branchName,
+          });
+          break;
+        }
+        throw new Error(`No open PR found for branch: ${branchName}`);
+      }
       const pr = prs[0]!;
 
       await enqueueReaction(
