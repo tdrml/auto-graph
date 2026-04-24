@@ -689,6 +689,18 @@ describe('RECONCILE — writer success (valid word count)', () => {
       expect(enqueuedItem.prNumber).toBe(7);
     }
   });
+
+  // Regression: duplicate RECONCILEs for the same writer run once fired the
+  // downstream enqueue six times within 10 s, spawning six editor ECS tasks
+  // for a single chapter. The dedup ID keyed on the source runId collapses
+  // the burst inside SQS FIFO's 5-minute window.
+  it('enqueues REVIEW_CHAPTER with a dedup ID keyed on the source runId', async () => {
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    await handler(makeEvent([makeRecord(workItem)]));
+
+    const [, , options] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(options).toEqual({ deduplicationId: 'REVIEW_CHAPTER-run-abc' });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1180,6 +1192,7 @@ describe('RECONCILE — Step Functions invocation', () => {
     expect(vi.mocked(enqueue)).toHaveBeenCalledWith(
       baseEnv.SQS_QUEUE_URL,
       { type: 'RECONCILE', projectId: 'proj-123', runId: 'run-abc' },
+      { deduplicationId: 'RECONCILE-run-abc' },
     );
   });
 

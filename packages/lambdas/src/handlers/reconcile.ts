@@ -19,6 +19,22 @@ import type { SQSEvent, SQSBatchResponse } from 'aws-lambda';
 import { withSQSHandler, getECSTaskStatus } from '../shared/index.js';
 import type { HandlerContext } from '../shared/index.js';
 
+// Wrap enqueue with a deterministic dedup ID keyed on the source agent run.
+// Reconcile may be invoked multiple times for the same runId (Step Functions
+// polling, the scheduled safety-net enqueuer, or SQS retries after a crashed
+// handler), and every invocation reaches the same branch. Without dedup,
+// each one enqueues another downstream message and we launch duplicate ECS
+// tasks. The type+runId key collapses bursts within SQS FIFO's 5-min window.
+async function enqueueReaction<T extends WorkItem>(
+  queueUrl: string,
+  item: T,
+  sourceRunId: string,
+): Promise<void> {
+  await enqueue(queueUrl, item, {
+    deduplicationId: `${item.type}-${sourceRunId}`,
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Parser for notes/task-graph.json produced by the planner ECS task
 // ---------------------------------------------------------------------------
@@ -91,18 +107,18 @@ async function reEnqueueForRetry(
   github: GitHubClient,
   repo: RepoRef,
   logger: Logger,
+  sourceRunId: string,
 ): Promise<boolean> {
   const paddedChapter = String(node.chapterNumber).padStart(2, '0');
   const branchName = `chapter-${paddedChapter}`;
 
   switch (workerType) {
     case 'writer': {
-      await enqueue(queueUrlPrefix, {
-        type: 'TRIGGER_CHAPTER',
-        projectId,
-        nodeId,
-        chapterNumber: node.chapterNumber,
-      });
+      await enqueueReaction(
+        queueUrlPrefix,
+        { type: 'TRIGGER_CHAPTER', projectId, nodeId, chapterNumber: node.chapterNumber },
+        sourceRunId,
+      );
       return true;
     }
     case 'editor': {
@@ -111,12 +127,11 @@ async function reEnqueueForRetry(
         logger.warn('Cannot retry editor — no open PR found', { projectId, nodeId, branchName });
         return false;
       }
-      await enqueue(queueUrlPrefix, {
-        type: 'REVIEW_CHAPTER',
-        projectId,
-        nodeId,
-        prNumber: prs[0]!.number,
-      });
+      await enqueueReaction(
+        queueUrlPrefix,
+        { type: 'REVIEW_CHAPTER', projectId, nodeId, prNumber: prs[0]!.number },
+        sourceRunId,
+      );
       return true;
     }
     case 'reviser': {
@@ -125,22 +140,26 @@ async function reEnqueueForRetry(
         logger.warn('Cannot retry reviser — no open PR found', { projectId, nodeId, branchName });
         return false;
       }
-      await enqueue(queueUrlPrefix, {
-        type: 'REVISE_CHAPTER',
-        projectId,
-        nodeId,
-        prNumber: prs[0]!.number,
-        reviewComments: 'Retrying after transient failure.',
-        revisionRound: node.revisionRound,
-      });
+      await enqueueReaction(
+        queueUrlPrefix,
+        {
+          type: 'REVISE_CHAPTER',
+          projectId,
+          nodeId,
+          prNumber: prs[0]!.number,
+          reviewComments: 'Retrying after transient failure.',
+          revisionRound: node.revisionRound,
+        },
+        sourceRunId,
+      );
       return true;
     }
     case 'continuity-checker': {
-      await enqueue(queueUrlPrefix, {
-        type: 'CONTINUITY_CHECK',
-        projectId,
-        nodeId,
-      });
+      await enqueueReaction(
+        queueUrlPrefix,
+        { type: 'CONTINUITY_CHECK', projectId, nodeId },
+        sourceRunId,
+      );
       return true;
     }
     default:
@@ -192,11 +211,11 @@ export async function handleStepFunctions(
   }
 
   // Task completed — enqueue a RECONCILE so the SQS handler processes the result
-  await enqueue(config.SQS_QUEUE_URL, {
-    type: 'RECONCILE',
-    projectId: event.projectId,
-    runId: event.runId,
-  });
+  await enqueueReaction(
+    config.SQS_QUEUE_URL,
+    { type: 'RECONCILE', projectId: event.projectId, runId: event.runId },
+    event.runId,
+  );
 
   return { status: taskStatus.exitCode === 0 ? 'SUCCEEDED' : 'FAILED' };
 }
@@ -399,7 +418,11 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
         );
         logger.info('Created GitHub issue for auditor failure', { projectId, runId });
 
-        await enqueue(config.SQS_QUEUE_URL, { type: 'FINAL_REVIEW', projectId });
+        await enqueueReaction(
+          config.SQS_QUEUE_URL,
+          { type: 'FINAL_REVIEW', projectId },
+          runId,
+        );
         logger.info('Enqueued FINAL_REVIEW despite auditor failure (feed-forward)', {
           projectId, runId,
         });
@@ -418,7 +441,11 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
             });
 
             if (agentRun.workerType === 'continuity-checker') {
-              await enqueue(config.SQS_QUEUE_URL, { type: 'TRIGGER_NEXT_CHAPTER', projectId });
+              await enqueueReaction(
+                config.SQS_QUEUE_URL,
+                { type: 'TRIGGER_NEXT_CHAPTER', projectId },
+                runId,
+              );
               logger.info('Enqueued TRIGGER_NEXT_CHAPTER despite CC failure (feed-forward)', {
                 projectId, runId,
               });
@@ -441,6 +468,7 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
                 github,
                 repo,
                 logger,
+                runId,
               );
 
               if (retried) {
@@ -496,10 +524,18 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
         if (failedAttempts <= MAX_TRANSIENT_RETRIES) {
           let reEnqueued = false;
           if (agentRun.workerType === 'outliner') {
-            await enqueue(config.SQS_QUEUE_URL, { type: 'GENERATE_OUTLINE', projectId });
+            await enqueueReaction(
+              config.SQS_QUEUE_URL,
+              { type: 'GENERATE_OUTLINE', projectId },
+              runId,
+            );
             reEnqueued = true;
           } else if (agentRun.workerType === 'planner') {
-            await enqueue(config.SQS_QUEUE_URL, { type: 'PLAN_CHAPTERS', projectId });
+            await enqueueReaction(
+              config.SQS_QUEUE_URL,
+              { type: 'PLAN_CHAPTERS', projectId },
+              runId,
+            );
             reEnqueued = true;
           }
           if (reEnqueued) {
@@ -554,7 +590,11 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
         createdAt: now,
       });
 
-      await enqueue(config.SQS_QUEUE_URL, { type: 'PLAN_CHAPTERS', projectId });
+      await enqueueReaction(
+        config.SQS_QUEUE_URL,
+        { type: 'PLAN_CHAPTERS', projectId },
+        runId,
+      );
 
       logger.info('Outliner succeeded, enqueued PLAN_CHAPTERS', { projectId, runId });
       break;
@@ -581,7 +621,11 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
         createdAt: now,
       });
 
-      await enqueue(config.SQS_QUEUE_URL, { type: 'CREATE_ISSUES', projectId });
+      await enqueueReaction(
+        config.SQS_QUEUE_URL,
+        { type: 'CREATE_ISSUES', projectId },
+        runId,
+      );
 
       logger.info('Planner succeeded, enqueued CREATE_ISSUES', {
         projectId,
@@ -628,12 +672,11 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
       const MAX_WORD_COUNT_RETRIES = 3;
 
       if (valid) {
-        await enqueue(config.SQS_QUEUE_URL, {
-          type: 'REVIEW_CHAPTER',
-          projectId,
-          nodeId,
-          prNumber: pr.number,
-        });
+        await enqueueReaction(
+          config.SQS_QUEUE_URL,
+          { type: 'REVIEW_CHAPTER', projectId, nodeId, prNumber: pr.number },
+          runId,
+        );
         logger.info('Writer succeeded, word count valid, enqueued REVIEW_CHAPTER', {
           projectId,
           runId,
@@ -648,12 +691,11 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
 
         if (writerAttempts >= MAX_WORD_COUNT_RETRIES) {
           // Accept the chapter despite word count — the editor will catch quality issues
-          await enqueue(config.SQS_QUEUE_URL, {
-            type: 'REVIEW_CHAPTER',
-            projectId,
-            nodeId,
-            prNumber: pr.number,
-          });
+          await enqueueReaction(
+            config.SQS_QUEUE_URL,
+            { type: 'REVIEW_CHAPTER', projectId, nodeId, prNumber: pr.number },
+            runId,
+          );
           logger.warn('Writer word count invalid but max retries reached, accepting chapter', {
             projectId,
             runId,
@@ -664,12 +706,11 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
             prNumber: pr.number,
           });
         } else {
-          await enqueue(config.SQS_QUEUE_URL, {
-            type: 'TRIGGER_CHAPTER',
-            projectId,
-            nodeId,
-            chapterNumber: node.chapterNumber,
-          });
+          await enqueueReaction(
+            config.SQS_QUEUE_URL,
+            { type: 'TRIGGER_CHAPTER', projectId, nodeId, chapterNumber: node.chapterNumber },
+            runId,
+          );
           logger.info('Writer succeeded but word count invalid, re-enqueued TRIGGER_CHAPTER', {
             projectId,
             runId,
@@ -744,12 +785,11 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
       }
 
       if (effectiveVerdict === 'APPROVED') {
-        await enqueue(config.SQS_QUEUE_URL, {
-          type: 'MERGE_CHAPTER',
-          projectId,
-          nodeId,
-          prNumber: pr.number,
-        });
+        await enqueueReaction(
+          config.SQS_QUEUE_URL,
+          { type: 'MERGE_CHAPTER', projectId, nodeId, prNumber: pr.number },
+          runId,
+        );
         logger.info('Editor approved, enqueued MERGE_CHAPTER', {
           projectId,
           runId,
@@ -768,14 +808,18 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
             : 'Changes requested by editor review.';
         const revisionRound = node.revisionRound + 1;
 
-        await enqueue(config.SQS_QUEUE_URL, {
-          type: 'REVISE_CHAPTER',
-          projectId,
-          nodeId,
-          prNumber: pr.number,
-          reviewComments,
-          revisionRound,
-        });
+        await enqueueReaction(
+          config.SQS_QUEUE_URL,
+          {
+            type: 'REVISE_CHAPTER',
+            projectId,
+            nodeId,
+            prNumber: pr.number,
+            reviewComments,
+            revisionRound,
+          },
+          runId,
+        );
         logger.info('Editor requested changes, enqueued REVISE_CHAPTER', {
           projectId,
           runId,
@@ -804,12 +848,11 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
       if (prs.length === 0) throw new Error(`No open PR found for branch: ${branchName}`);
       const pr = prs[0]!;
 
-      await enqueue(config.SQS_QUEUE_URL, {
-        type: 'REVIEW_CHAPTER',
-        projectId,
-        nodeId,
-        prNumber: pr.number,
-      });
+      await enqueueReaction(
+        config.SQS_QUEUE_URL,
+        { type: 'REVIEW_CHAPTER', projectId, nodeId, prNumber: pr.number },
+        runId,
+      );
       logger.info('Reviser succeeded, enqueued REVIEW_CHAPTER', {
         projectId,
         runId,
@@ -827,7 +870,11 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
       // continuity-checker worker. Consumers read it from the repo directly, avoiding
       // DynamoDB's 400KB item size limit on the task graph (which contains all nodes).
 
-      await enqueue(config.SQS_QUEUE_URL, { type: 'TRIGGER_NEXT_CHAPTER', projectId });
+      await enqueueReaction(
+        config.SQS_QUEUE_URL,
+        { type: 'TRIGGER_NEXT_CHAPTER', projectId },
+        runId,
+      );
 
       logger.info('Continuity checker succeeded, enqueued TRIGGER_NEXT_CHAPTER', {
         projectId,
@@ -839,7 +886,11 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
 
     case 'auditor': {
       // Auditor completed the full-book continuity audit — proceed to final review
-      await enqueue(config.SQS_QUEUE_URL, { type: 'FINAL_REVIEW', projectId });
+      await enqueueReaction(
+        config.SQS_QUEUE_URL,
+        { type: 'FINAL_REVIEW', projectId },
+        runId,
+      );
 
       logger.info('Auditor succeeded, enqueued FINAL_REVIEW', {
         projectId,
