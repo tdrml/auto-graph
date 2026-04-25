@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@auto-graph/core": "workspace:*",
+    "@aws-sdk/client-cloudwatch": "^3.0.0",
     "@aws-sdk/client-ecs": "^3.0.0",
     "@aws-sdk/client-lambda": "^3.0.0",
     "@aws-sdk/client-sfn": "^3.0.0",
