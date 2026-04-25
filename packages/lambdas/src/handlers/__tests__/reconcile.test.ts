@@ -1196,8 +1196,12 @@ describe('RECONCILE — Step Functions invocation', () => {
     expect(result).toEqual({ status: 'RUNNING' });
   });
 
-  it('returns SUCCEEDED and enqueues RECONCILE when task exits with code 0', async () => {
-    vi.mocked(getECSTaskStatus).mockResolvedValueOnce({ status: 'STOPPED', exitCode: 0 });
+  it('returns SUCCEEDED and runs the reconcile in-process when task exits with code 0', async () => {
+    // Two calls to getECSTaskStatus: one in handleStepFunctions, one in
+    // runReconcile. Both must report STOPPED for the success path to run.
+    vi.mocked(getECSTaskStatus)
+      .mockResolvedValueOnce({ status: 'STOPPED', exitCode: 0 })
+      .mockResolvedValueOnce({ status: 'STOPPED', exitCode: 0 });
 
     const result = await handler({
       runId: 'run-abc',
@@ -1206,16 +1210,21 @@ describe('RECONCILE — Step Functions invocation', () => {
     } as never);
 
     expect(result).toEqual({ status: 'SUCCEEDED' });
+    // Reconcile body ran: agent run loaded and writer success path enqueued
+    // REVIEW_CHAPTER (default fixture is workerType: 'writer').
+    expect(mockAgentRunServiceMethods.get).toHaveBeenCalledWith('run-abc');
     expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
-    expect(vi.mocked(enqueue)).toHaveBeenCalledWith(
-      baseEnv.SQS_QUEUE_URL,
-      { type: 'RECONCILE', projectId: 'proj-123', runId: 'run-abc' },
-      { deduplicationId: 'RECONCILE-run-abc' },
-    );
+    const [, enqueuedItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(enqueuedItem.type).toBe('REVIEW_CHAPTER');
   });
 
-  it('returns FAILED and enqueues RECONCILE when task exits with non-zero code', async () => {
-    vi.mocked(getECSTaskStatus).mockResolvedValueOnce({ status: 'STOPPED', exitCode: 1 });
+  it('returns FAILED but still runs the reconcile in-process when task exits non-zero', async () => {
+    vi.mocked(getECSTaskStatus)
+      .mockResolvedValueOnce({ status: 'STOPPED', exitCode: 1 })
+      .mockResolvedValueOnce({ status: 'STOPPED', exitCode: 1 });
+    // Default writer fixture has 0 prior runs, so reconcile re-enqueues
+    // TRIGGER_CHAPTER (transient retry path).
+    mockAgentRunServiceMethods.listByNodeId.mockResolvedValue([]);
 
     const result = await handler({
       runId: 'run-abc',
@@ -1224,11 +1233,21 @@ describe('RECONCILE — Step Functions invocation', () => {
     } as never);
 
     expect(result).toEqual({ status: 'FAILED' });
-    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    expect(mockAgentRunServiceMethods.updateStatus).toHaveBeenCalledWith(
+      'run-abc',
+      'FAILED',
+      expect.objectContaining({ exitCode: 1 }),
+    );
   });
 
-  it('does not run full reconcile logic (only enqueues for SQS processing)', async () => {
-    vi.mocked(getECSTaskStatus).mockResolvedValueOnce({ status: 'STOPPED', exitCode: 0 });
+  // Regression: previously this handler enqueued a RECONCILE for the SQS
+  // dispatcher to pick up, but that hop intermittently triggered a stuck
+  // SQS+Lambda ESM state where the dispatcher stopped being invoked
+  // entirely. Running reconcile in-process avoids the hop.
+  it('does NOT enqueue a RECONCILE — runs in-process instead', async () => {
+    vi.mocked(getECSTaskStatus)
+      .mockResolvedValueOnce({ status: 'STOPPED', exitCode: 0 })
+      .mockResolvedValueOnce({ status: 'STOPPED', exitCode: 0 });
 
     await handler({
       runId: 'run-abc',
@@ -1236,7 +1255,9 @@ describe('RECONCILE — Step Functions invocation', () => {
       projectId: 'proj-123',
     } as never);
 
-    expect(mockAgentRunServiceMethods.get).not.toHaveBeenCalled();
-    expect(mockAgentRunServiceMethods.updateStatus).not.toHaveBeenCalled();
+    const reconcileEnqueues = vi
+      .mocked(enqueue)
+      .mock.calls.filter(([, item]) => item.type === 'RECONCILE');
+    expect(reconcileEnqueues).toHaveLength(0);
   });
 });
