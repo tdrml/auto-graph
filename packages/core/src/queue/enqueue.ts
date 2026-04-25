@@ -33,7 +33,20 @@ export async function enqueue(
   // Include the work item type in the group ID so different handler types
   // can be processed concurrently within a single FIFO queue — matching the
   // behaviour of the original per-handler queue design.
-  const defaultGroupId = projectId ? `${projectId}-${workItem.type}` : 'global';
+  //
+  // For RECONCILE specifically, also include the runId so each agent run
+  // gets its own message group. Without this, a single phantom in-flight
+  // RECONCILE (an AWS ESM/FIFO quirk we've hit twice in practice) locks
+  // the entire ${projectId}-RECONCILE group and stalls the whole pipeline
+  // until manual recovery. Per-runId scope means a stuck phantom only
+  // blocks reconciliation for that one agent run, not all of them.
+  const defaultGroupId = ((): string => {
+    if (!projectId) return 'global';
+    if (workItem.type === 'RECONCILE') {
+      return `${projectId}-RECONCILE-${workItem.runId}`;
+    }
+    return `${projectId}-${workItem.type}`;
+  })();
   const messageGroupId = options?.messageGroupId ?? defaultGroupId;
   const deduplicationId =
     options?.deduplicationId ??

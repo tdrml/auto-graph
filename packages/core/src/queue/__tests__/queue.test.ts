@@ -166,6 +166,19 @@ describe('enqueue', () => {
     expect(calls[0]!.args[0].input.MessageGroupId).toBe('global');
   });
 
+  // RECONCILE messages use a per-runId group so a single phantom in-flight
+  // doesn't lock the whole project's RECONCILE pipeline (AWS SQS+Lambda ESM
+  // edge case observed in prod twice).
+  it('defaults MessageGroupId to projectId-RECONCILE-runId for RECONCILE', async () => {
+    sqsMock.on(SendMessageCommand).resolves({});
+
+    const item: WorkItem = { type: 'RECONCILE', projectId: 'proj-42', runId: 'run-abc' };
+    await enqueue(queueUrl, item, undefined, client);
+
+    const calls = sqsMock.commandCalls(SendMessageCommand);
+    expect(calls[0]!.args[0].input.MessageGroupId).toBe('proj-42-RECONCILE-run-abc');
+  });
+
   it('uses provided messageGroupId override', async () => {
     sqsMock.on(SendMessageCommand).resolves({});
 
