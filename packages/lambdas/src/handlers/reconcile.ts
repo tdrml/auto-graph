@@ -1,6 +1,7 @@
 import { ulid } from 'ulid';
 import {
   createDynamoClient,
+  createLogger,
   loadEnvironmentConfig,
   ProjectService,
   TaskGraphService,
@@ -186,8 +187,15 @@ function extractVerdictFromComments(
 }
 
 // ---------------------------------------------------------------------------
-// Step Functions direct invocation — lightweight status check only.
-// The full reconcile logic is handled by the SQS path below.
+// Step Functions direct invocation — runs the full reconcile in-process when
+// the ECS task has stopped. Previously this enqueued a RECONCILE for the SQS
+// dispatcher to pick up, but that hop intermittently triggered an SQS+Lambda
+// ESM stuck state where ApproximateNumberOfMessagesNotVisible pinned at 1
+// and the dispatcher stopped being invoked entirely (CloudWatch confirmed
+// zero invocations, no errors, no throttles). Each stall required a manual
+// purge to recover. Calling reconcile in-process eliminates the hop. The
+// 5-minute heartbeat enqueuer remains the safety net for any reconcile that
+// fails synchronously.
 // ---------------------------------------------------------------------------
 
 interface StepFunctionsInput {
@@ -210,28 +218,34 @@ export async function handleStepFunctions(
     return { status: 'RUNNING' };
   }
 
-  // Task completed — enqueue a RECONCILE so the SQS handler processes the result
-  await enqueueReaction(
-    config.SQS_QUEUE_URL,
-    { type: 'RECONCILE', projectId: event.projectId, runId: event.runId },
-    event.runId,
-  );
+  const logger = createLogger('sfn-reconcile').withCorrelationId(event.runId);
+  await runReconcile(event.projectId, event.runId, {
+    logger,
+    correlationId: event.runId,
+    config,
+  });
 
   return { status: taskStatus.exitCode === 0 ? 'SUCCEEDED' : 'FAILED' };
 }
 
 // ---------------------------------------------------------------------------
-// SQS handler — full reconcile logic
+// SQS handler — delegates to the shared runReconcile so heartbeat-enqueued
+// RECONCILEs and the SFN in-process path execute identical logic.
 // ---------------------------------------------------------------------------
 
 export async function handle(workItem: WorkItem, context: HandlerContext): Promise<void> {
-  const { logger, config } = context;
-
   if (workItem.type !== 'RECONCILE') {
     throw new Error(`Unexpected work item type: ${workItem.type}`);
   }
+  await runReconcile(workItem.projectId, workItem.runId, context);
+}
 
-  const { projectId, runId } = workItem;
+async function runReconcile(
+  projectId: string,
+  runId: string,
+  context: HandlerContext,
+): Promise<void> {
+  const { logger, config } = context;
 
   const dynamoClient = createDynamoClient(config.AWS_REGION);
   const projectService = new ProjectService(dynamoClient, config.DYNAMODB_TABLE_PREFIX);
