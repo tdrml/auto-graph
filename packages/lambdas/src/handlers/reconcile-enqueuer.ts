@@ -9,6 +9,14 @@ import {
   enqueue,
 } from '@auto-graph/core';
 import type { TaskNodeStatus } from '@auto-graph/core';
+import { SQSClient, GetQueueAttributesCommand } from '@aws-sdk/client-sqs';
+import { CloudWatchClient, GetMetricStatisticsCommand } from '@aws-sdk/client-cloudwatch';
+import {
+  LambdaClient,
+  ListEventSourceMappingsCommand,
+  UpdateEventSourceMappingCommand,
+  GetEventSourceMappingCommand,
+} from '@aws-sdk/client-lambda';
 
 const ACTIVE_NODE_STATUSES: TaskNodeStatus[] = ['WRITING', 'REVIEWING', 'REVISING'];
 
@@ -25,10 +33,154 @@ const NODE_STALL_THRESHOLD_MS = 15 * 60 * 1000;
  */
 const HEARTBEAT_BUCKET_MS = 15 * 60 * 1000;
 
+/** Window over which we look for dispatcher Lambda invocations. */
+const DISPATCHER_INVOCATION_WINDOW_MS = 10 * 60 * 1000;
+
+/** Polling interval and timeout for waiting on ESM disable to take effect. */
+const ESM_DISABLE_POLL_INTERVAL_MS = 3 * 1000;
+const ESM_DISABLE_POLL_TIMEOUT_MS = 60 * 1000;
+
+/**
+ * Sweep 0 — detects and recovers from a known SQS+Lambda phantom-in-flight
+ * stall: messages stuck in NotVisible state with the dispatcher Lambda
+ * receiving zero invocations. Manual recovery is to disable and re-enable the
+ * dispatcher's SQS Event Source Mapping. We automate that here.
+ *
+ * A stall is defined as `ApproximateNumberOfMessagesNotVisible >= 1` AND
+ * Lambda Invocations Sum over the last 10 minutes == 0.
+ */
+async function sweepDispatcherStall(
+  config: ReturnType<typeof loadEnvironmentConfig>,
+  logger: ReturnType<typeof createLogger>,
+): Promise<void> {
+  const dispatcherFunctionName = process.env['DISPATCHER_FUNCTION_NAME'];
+  if (!dispatcherFunctionName) {
+    logger.warn('Sweep 0 skipped: DISPATCHER_FUNCTION_NAME not set');
+    return;
+  }
+
+  const sqsClient = new SQSClient({ region: config.AWS_REGION });
+  const cwClient = new CloudWatchClient({ region: config.AWS_REGION });
+  const lambdaClient = new LambdaClient({ region: config.AWS_REGION });
+
+  // 1. Read NotVisible count and queue ARN in one call.
+  const attrs = await sqsClient.send(
+    new GetQueueAttributesCommand({
+      QueueUrl: config.SQS_QUEUE_URL,
+      AttributeNames: ['ApproximateNumberOfMessagesNotVisible', 'QueueArn'],
+    }),
+  );
+
+  const notVisible = Number(
+    attrs.Attributes?.['ApproximateNumberOfMessagesNotVisible'] ?? '0',
+  );
+  const queueArn = attrs.Attributes?.['QueueArn'];
+
+  if (notVisible === 0) {
+    return;
+  }
+
+  // 2. Check dispatcher invocation count over the last 10 minutes.
+  const now = new Date();
+  const startTime = new Date(now.getTime() - DISPATCHER_INVOCATION_WINDOW_MS);
+
+  const metric = await cwClient.send(
+    new GetMetricStatisticsCommand({
+      Namespace: 'AWS/Lambda',
+      MetricName: 'Invocations',
+      Dimensions: [{ Name: 'FunctionName', Value: dispatcherFunctionName }],
+      StartTime: startTime,
+      EndTime: now,
+      Period: 600,
+      Statistics: ['Sum'],
+    }),
+  );
+
+  const invocationSum = (metric.Datapoints ?? []).reduce(
+    (acc, dp) => acc + (dp.Sum ?? 0),
+    0,
+  );
+
+  if (invocationSum > 0) {
+    return;
+  }
+
+  if (!queueArn) {
+    logger.warn(
+      'Sweep 0 cannot proceed: queue ARN unavailable from GetQueueAttributes',
+      { queueUrl: config.SQS_QUEUE_URL },
+    );
+    return;
+  }
+
+  logger.warn('Sweep 0: dispatcher stall detected, resetting ESM(s)', {
+    notVisible,
+    dispatcherFunctionName,
+    queueUrl: config.SQS_QUEUE_URL,
+    queueArn,
+  });
+
+  // 3. List ESMs for this queue + dispatcher.
+  const listResult = await lambdaClient.send(
+    new ListEventSourceMappingsCommand({
+      FunctionName: dispatcherFunctionName,
+      EventSourceArn: queueArn,
+    }),
+  );
+
+  const mappings = listResult.EventSourceMappings ?? [];
+
+  for (const esm of mappings) {
+    if (!esm.UUID) continue;
+    const uuid = esm.UUID;
+
+    // 4. Disable ESM.
+    await lambdaClient.send(
+      new UpdateEventSourceMappingCommand({ UUID: uuid, Enabled: false }),
+    );
+
+    // Poll until State === 'Disabled' (or timeout).
+    const pollDeadline = Date.now() + ESM_DISABLE_POLL_TIMEOUT_MS;
+    let disabled = false;
+    while (Date.now() < pollDeadline) {
+      await new Promise((resolve) => setTimeout(resolve, ESM_DISABLE_POLL_INTERVAL_MS));
+      const status = await lambdaClient.send(
+        new GetEventSourceMappingCommand({ UUID: uuid }),
+      );
+      if (status.State === 'Disabled') {
+        disabled = true;
+        break;
+      }
+    }
+
+    if (!disabled) {
+      logger.warn('Sweep 0: ESM did not reach Disabled state in time, re-enabling anyway', {
+        uuid,
+        dispatcherFunctionName,
+      });
+    }
+
+    // 5. Re-enable ESM (don't wait for State === Enabled — let AWS finish async).
+    await lambdaClient.send(
+      new UpdateEventSourceMappingCommand({ UUID: uuid, Enabled: true }),
+    );
+
+    logger.info('Sweep 0: ESM reset complete', {
+      notVisible,
+      dispatcherFunctionName,
+      uuid,
+      queueUrl: config.SQS_QUEUE_URL,
+    });
+  }
+}
+
 /**
  * Triggered by EventBridge schedule (every 5 minutes).
  *
- * Three sweeps:
+ * Four sweeps:
+ * 0. Dispatcher stall recovery — detects messages stuck NotVisible with zero
+ *    dispatcher invocations and resets the SQS Event Source Mapping. Runs
+ *    first because subsequent sweeps enqueue assuming the dispatcher works.
  * 1. Stalled runs — agent runs stuck in RUNNING for >10 minutes (existing).
  * 2. Stalled nodes — task graph nodes stuck in an active status whose assigned
  *    agent run has already completed. This catches messages lost to the DLQ
@@ -46,6 +198,19 @@ export const handler = async (_event: unknown): Promise<void> => {
   const projectService = new ProjectService(dynamoClient, config.DYNAMODB_TABLE_PREFIX);
   const taskGraphService = new TaskGraphService(dynamoClient, config.DYNAMODB_TABLE_PREFIX);
   const rateLimitService = new RateLimitService(dynamoClient, config.DYNAMODB_TABLE_PREFIX);
+
+  // -------------------------------------------------------------------------
+  // Sweep 0: Dispatcher SQS+Lambda stall recovery
+  // -------------------------------------------------------------------------
+
+  try {
+    await sweepDispatcherStall(config, logger);
+  } catch (err) {
+    // Don't let a stall-recovery failure block the rest of the sweeps.
+    logger.warn('Sweep 0 failed; continuing with subsequent sweeps', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
 
   // -------------------------------------------------------------------------
   // Sweep 1: Stalled agent runs (RUNNING > 10 min)

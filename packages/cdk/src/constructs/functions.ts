@@ -97,12 +97,14 @@ export class AutoGraphFunctions extends Construct {
       },
     });
 
-    // Create reconcile-enqueuer — triggered via EventBridge schedule
+    // Create reconcile-enqueuer — triggered via EventBridge schedule.
+    // Timeout is 180s because Sweep 0 may need up to ~60s to disable an SQS
+    // Event Source Mapping when recovering from a dispatcher stall.
     this.reconcileEnqueuer = new NodejsFunction(this, 'ReconcileEnqueuerFn', {
       entry: path.join(handlersDir, 'reconcile-enqueuer.ts'),
       handler: 'handler',
       runtime: lambda.Runtime.NODEJS_20_X,
-      timeout: Duration.seconds(60),
+      timeout: Duration.seconds(180),
       memorySize: 256,
       bundling,
       environment: commonEnv,
@@ -150,6 +152,48 @@ export class AutoGraphFunctions extends Construct {
     // The dispatcher also serves as the reconcile function for Step Functions
     // orchestration (it detects SQS vs direct invocation and routes accordingly)
     this.reconcileFn = this.dispatcherFn;
+
+    // Sweep 0 of the reconcile-enqueuer needs the dispatcher function name to
+    // detect stalls and to identify the ESMs to reset.
+    this.reconcileEnqueuer.addEnvironment(
+      'DISPATCHER_FUNCTION_NAME',
+      this.dispatcherFn.functionName,
+    );
+
+    // Permissions for Sweep 0: detect dispatcher stall + reset its SQS ESM.
+    // - cloudwatch:GetMetricStatistics has no resource-level permission, must
+    //   be `*`.
+    // - lambda:ListEventSourceMappings is also resource-`*`; AWS does not
+    //   support scoping it by FunctionArn at deploy time.
+    // - lambda:GetEventSourceMapping / lambda:UpdateEventSourceMapping are
+    //   scoped by ARN pattern + a FunctionArn condition, so the enqueuer can
+    //   only act on ESMs that target the dispatcher.
+    this.reconcileEnqueuer.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['cloudwatch:GetMetricStatistics'],
+        resources: ['*'],
+      }),
+    );
+    this.reconcileEnqueuer.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['lambda:ListEventSourceMappings'],
+        resources: ['*'],
+      }),
+    );
+    const stack = Stack.of(this);
+    this.reconcileEnqueuer.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['lambda:GetEventSourceMapping', 'lambda:UpdateEventSourceMapping'],
+        resources: [
+          `arn:aws:lambda:${stack.region}:${stack.account}:event-source-mapping:*`,
+        ],
+        conditions: {
+          StringEquals: {
+            'lambda:FunctionArn': this.dispatcherFn.functionArn,
+          },
+        },
+      }),
+    );
 
     // Grant permissions to all Lambda functions
     const allFunctions: lambda.IFunction[] = [

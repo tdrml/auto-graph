@@ -1,4 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { mockClient } from 'aws-sdk-client-mock';
+import { SQSClient, GetQueueAttributesCommand } from '@aws-sdk/client-sqs';
+import {
+  CloudWatchClient,
+  GetMetricStatisticsCommand,
+} from '@aws-sdk/client-cloudwatch';
+import {
+  LambdaClient,
+  ListEventSourceMappingsCommand,
+  UpdateEventSourceMappingCommand,
+  GetEventSourceMappingCommand,
+} from '@aws-sdk/client-lambda';
 
 vi.mock('@auto-graph/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@auto-graph/core')>();
@@ -16,6 +28,14 @@ vi.mock('@auto-graph/core', async (importOriginal) => {
 import { AgentRunService, ProjectService, ProjectType, TaskGraphService, RateLimitService, enqueue } from '@auto-graph/core';
 import type { AgentRunItem, ProjectItem, TaskGraphItem, TaskNode } from '@auto-graph/core';
 import { handler } from '../reconcile-enqueuer.js';
+
+const sqsMock = mockClient(SQSClient);
+const cwMock = mockClient(CloudWatchClient);
+const lambdaMock = mockClient(LambdaClient);
+
+const QUEUE_ARN = 'arn:aws:sqs:us-east-1:123:test.fifo';
+const DISPATCHER_FN_NAME = 'auto-graph-dispatcher';
+const ESM_UUID = '11111111-2222-3333-4444-555555555555';
 
 const baseEnv = {
   AWS_REGION: 'us-east-1',
@@ -110,10 +130,22 @@ let mockRateLimitServiceMethods: {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sqsMock.reset();
+  cwMock.reset();
+  lambdaMock.reset();
 
   for (const [key, value] of Object.entries(baseEnv)) {
     process.env[key] = value;
   }
+  // Default for Sweep 0: dispatcher fn name set, but NotVisible=0 so the
+  // sweep no-ops. Individual Sweep-0 tests override these as needed.
+  process.env['DISPATCHER_FUNCTION_NAME'] = DISPATCHER_FN_NAME;
+  sqsMock.on(GetQueueAttributesCommand).resolves({
+    Attributes: {
+      ApproximateNumberOfMessagesNotVisible: '0',
+      QueueArn: QUEUE_ARN,
+    },
+  });
 
   mockAgentRunServiceMethods = {
     listStalled: vi.fn().mockResolvedValue([]),
@@ -650,5 +682,161 @@ describe('reconcile-enqueuer — error handling', () => {
     vi.mocked(enqueue).mockRejectedValueOnce(new Error('SQS send failed'));
 
     await expect(handler(undefined)).rejects.toThrow('SQS send failed');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Sweep 0: Dispatcher stall detection + ESM reset
+// ---------------------------------------------------------------------------
+
+describe('Sweep 0: dispatcher stall detection', () => {
+  it('does nothing when there are no NotVisible messages', async () => {
+    sqsMock.reset();
+    sqsMock.on(GetQueueAttributesCommand).resolves({
+      Attributes: {
+        ApproximateNumberOfMessagesNotVisible: '0',
+        QueueArn: QUEUE_ARN,
+      },
+    });
+
+    await handler(undefined);
+
+    // No CW or Lambda calls should happen — short-circuit on NotVisible=0.
+    expect(cwMock.calls()).toHaveLength(0);
+    expect(lambdaMock.calls()).toHaveLength(0);
+  });
+
+  it('does not reset ESM when dispatcher is actively invoking', async () => {
+    sqsMock.reset();
+    sqsMock.on(GetQueueAttributesCommand).resolves({
+      Attributes: {
+        ApproximateNumberOfMessagesNotVisible: '1',
+        QueueArn: QUEUE_ARN,
+      },
+    });
+    cwMock.on(GetMetricStatisticsCommand).resolves({
+      Datapoints: [{ Sum: 10 }],
+    });
+
+    await handler(undefined);
+
+    // CW was checked; Lambda ESM operations were not.
+    expect(cwMock.calls()).toHaveLength(1);
+    expect(lambdaMock.calls()).toHaveLength(0);
+  });
+
+  it('resets the ESM when NotVisible >= 1 and invocation Sum is 0 (no datapoints)', async () => {
+    sqsMock.reset();
+    sqsMock.on(GetQueueAttributesCommand).resolves({
+      Attributes: {
+        ApproximateNumberOfMessagesNotVisible: '3',
+        QueueArn: QUEUE_ARN,
+      },
+    });
+    // No datapoints returned — treat as Sum = 0.
+    cwMock.on(GetMetricStatisticsCommand).resolves({ Datapoints: [] });
+
+    lambdaMock.on(ListEventSourceMappingsCommand).resolves({
+      EventSourceMappings: [{ UUID: ESM_UUID, State: 'Enabled' }],
+    });
+    // First poll already shows Disabled — keep the test fast.
+    lambdaMock.on(GetEventSourceMappingCommand).resolves({ State: 'Disabled' });
+    lambdaMock.on(UpdateEventSourceMappingCommand).resolves({ UUID: ESM_UUID });
+
+    await handler(undefined);
+
+    const listCalls = lambdaMock.commandCalls(ListEventSourceMappingsCommand);
+    expect(listCalls).toHaveLength(1);
+    expect(listCalls[0]!.args[0].input).toMatchObject({
+      FunctionName: DISPATCHER_FN_NAME,
+      EventSourceArn: QUEUE_ARN,
+    });
+
+    const updateCalls = lambdaMock.commandCalls(UpdateEventSourceMappingCommand);
+    expect(updateCalls).toHaveLength(2);
+    expect(updateCalls[0]!.args[0].input).toEqual({ UUID: ESM_UUID, Enabled: false });
+    expect(updateCalls[1]!.args[0].input).toEqual({ UUID: ESM_UUID, Enabled: true });
+  }, 10000);
+
+  it('resets the ESM when CW returns Sum=0 datapoint', async () => {
+    sqsMock.reset();
+    sqsMock.on(GetQueueAttributesCommand).resolves({
+      Attributes: {
+        ApproximateNumberOfMessagesNotVisible: '1',
+        QueueArn: QUEUE_ARN,
+      },
+    });
+    cwMock.on(GetMetricStatisticsCommand).resolves({
+      Datapoints: [{ Sum: 0 }],
+    });
+
+    lambdaMock.on(ListEventSourceMappingsCommand).resolves({
+      EventSourceMappings: [{ UUID: ESM_UUID, State: 'Enabled' }],
+    });
+    lambdaMock.on(GetEventSourceMappingCommand).resolves({ State: 'Disabled' });
+    lambdaMock.on(UpdateEventSourceMappingCommand).resolves({ UUID: ESM_UUID });
+
+    await handler(undefined);
+
+    expect(lambdaMock.commandCalls(UpdateEventSourceMappingCommand)).toHaveLength(2);
+  }, 10000);
+
+  it('skips Sweep 0 with a warning when DISPATCHER_FUNCTION_NAME is unset', async () => {
+    delete process.env['DISPATCHER_FUNCTION_NAME'];
+
+    await handler(undefined);
+
+    // Sweep 0 short-circuits before any AWS clients are even constructed,
+    // so no SQS/CW/Lambda calls should happen at all.
+    expect(sqsMock.calls()).toHaveLength(0);
+    expect(cwMock.calls()).toHaveLength(0);
+    expect(lambdaMock.calls()).toHaveLength(0);
+
+    // And the rest of the handler still runs (no throw).
+    expect(mockAgentRunServiceMethods.listStalled).toHaveBeenCalledOnce();
+    expect(mockProjectServiceMethods.listActive).toHaveBeenCalled();
+  });
+
+  it('continues with Sweep 1+ even when Sweep 0 detects a stall and resets the ESM', async () => {
+    sqsMock.reset();
+    sqsMock.on(GetQueueAttributesCommand).resolves({
+      Attributes: {
+        ApproximateNumberOfMessagesNotVisible: '1',
+        QueueArn: QUEUE_ARN,
+      },
+    });
+    cwMock.on(GetMetricStatisticsCommand).resolves({ Datapoints: [] });
+    lambdaMock.on(ListEventSourceMappingsCommand).resolves({
+      EventSourceMappings: [{ UUID: ESM_UUID, State: 'Enabled' }],
+    });
+    lambdaMock.on(GetEventSourceMappingCommand).resolves({ State: 'Disabled' });
+    lambdaMock.on(UpdateEventSourceMappingCommand).resolves({ UUID: ESM_UUID });
+
+    // Stalled run that Sweep 1 should still pick up after Sweep 0 finishes.
+    mockAgentRunServiceMethods.listStalled.mockResolvedValueOnce([
+      makeAgentRunItem({ runId: 'run-after-reset', projectId: 'proj-x' }),
+    ]);
+
+    await handler(undefined);
+
+    // Sweep 0 ran the ESM reset.
+    expect(lambdaMock.commandCalls(UpdateEventSourceMappingCommand)).toHaveLength(2);
+    // Sweep 1 still enqueued.
+    expect(vi.mocked(enqueue)).toHaveBeenCalledOnce();
+    const [, workItem] = vi.mocked(enqueue).mock.calls[0]!;
+    expect(workItem).toEqual({
+      type: 'RECONCILE',
+      projectId: 'proj-x',
+      runId: 'run-after-reset',
+    });
+  }, 10000);
+
+  it('does not throw when Sweep 0 fails internally (SQS error)', async () => {
+    sqsMock.reset();
+    sqsMock.on(GetQueueAttributesCommand).rejects(new Error('SQS unreachable'));
+
+    // Subsequent sweeps should still run.
+    await expect(handler(undefined)).resolves.toBeUndefined();
+    expect(mockAgentRunServiceMethods.listStalled).toHaveBeenCalledOnce();
   });
 });
