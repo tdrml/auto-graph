@@ -701,6 +701,23 @@ describe('RECONCILE — writer success (valid word count)', () => {
     const [, , options] = vi.mocked(enqueue).mock.calls[0]!;
     expect(options).toEqual({ deduplicationId: 'REVIEW_CHAPTER-run-abc' });
   });
+
+  // Regression: a writer RECONCILE with no open PR for the branch (e.g. the
+  // chapter merged outside MERGE_CHAPTER, or the PR was closed manually) used
+  // to throw and poison the FIFO queue via Lambda's recursion-loop detector.
+  // Treat empty PR list as a soft no-op for any node status.
+  it('skips cleanly when no open PR for branch (stale RECONCILE)', async () => {
+    mockGitHubClientMethods.listPullRequests.mockResolvedValueOnce([]);
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    const result = await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
+    expect(mockGitHubClientMethods.getFileContent).not.toHaveBeenCalled();
+    if (result && typeof result === 'object' && 'batchItemFailures' in result) {
+      expect(result.batchItemFailures).toEqual([]);
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -786,7 +803,11 @@ describe('RECONCILE — editor success (approved)', () => {
   // Regression: a stale editor RECONCILE that arrived after the PR was merged
   // used to throw `No open PR found`, retry 3× over 33 minutes (660 s vis ×
   // 3), then DLQ — locking the FIFO group and stalling the whole pipeline.
-  // Treat empty PR list + node.status===MERGED as a no-op.
+  // Treat empty PR list as a no-op for any node status. (Originally only
+  // node.status===MERGED was tolerated, but chapter-14 hit a state where the
+  // node was non-MERGED with no open PR — likely a missed status update on
+  // an external merge — and Lambda's recursion detector kicked in before the
+  // message could DLQ, locking the FIFO group for days.)
   it('skips cleanly when PR is already merged (stale RECONCILE)', async () => {
     mockGitHubClientMethods.listPullRequests.mockResolvedValueOnce([]);
     mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce({
@@ -799,6 +820,24 @@ describe('RECONCILE — editor success (approved)', () => {
 
     expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
     expect(mockGitHubClientMethods.listPRReviews).not.toHaveBeenCalled();
+  });
+
+  it('skips cleanly when no open PR and node status is not MERGED (stale RECONCILE)', async () => {
+    mockGitHubClientMethods.listPullRequests.mockResolvedValueOnce([]);
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce({
+      ...validTaskGraph,
+      nodes: [{ ...validTaskGraph.nodes[0]!, status: 'REVIEWING' as const }],
+    });
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    const result = await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
+    expect(mockGitHubClientMethods.listPRReviews).not.toHaveBeenCalled();
+    // Must not return a batch failure — that's what poisoned the FIFO queue.
+    if (result && typeof result === 'object' && 'batchItemFailures' in result) {
+      expect(result.batchItemFailures).toEqual([]);
+    }
   });
 });
 
@@ -932,6 +971,18 @@ describe('RECONCILE — reviser success', () => {
       expect(enqueuedItem.projectId).toBe('proj-123');
       expect(enqueuedItem.nodeId).toBe('node-1');
       expect(enqueuedItem.prNumber).toBe(7);
+    }
+  });
+
+  it('skips cleanly when no open PR for branch (stale RECONCILE)', async () => {
+    mockGitHubClientMethods.listPullRequests.mockResolvedValueOnce([]);
+
+    const workItem = { type: 'RECONCILE' as const, projectId: 'proj-123', runId: 'run-abc' };
+    const result = await handler(makeEvent([makeRecord(workItem)]));
+
+    expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
+    if (result && typeof result === 'object' && 'batchItemFailures' in result) {
+      expect(result.batchItemFailures).toEqual([]);
     }
   });
 });

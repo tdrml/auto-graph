@@ -664,16 +664,20 @@ async function runReconcile(
 
       const prs = await github.listPullRequests(repo, branchName);
       if (prs.length === 0) {
-        // The chapter was already merged before this RECONCILE arrived. Without
-        // this guard, the throw below would put the message into a 33-minute
-        // retry-then-DLQ cycle that locks the FIFO group and stalls the pipeline.
-        if (node.status === 'MERGED') {
-          logger.info('Stale writer RECONCILE: PR already merged, skipping', {
-            projectId, runId, nodeId, branchName,
-          });
-          break;
-        }
-        throw new Error(`No open PR found for branch: ${branchName}`);
+        // No open PR for this branch is treated as a stale RECONCILE — log and
+        // skip rather than throw. Throwing poisons the FIFO queue: Lambda's
+        // recursion-loop detector trips on the same correlationId cycling
+        // through retries and drops invocations before maxReceiveCount lets
+        // the message reach the DLQ, leaving the head of the FIFO group stuck
+        // and stalling the whole pipeline. The PR may be missing because the
+        // chapter merged outside MERGE_CHAPTER, the PR was closed manually,
+        // or the node-status update for an earlier merge dropped — in all
+        // cases the reconcile-enqueuer safety net + Step Functions polling
+        // provide recovery, so dropping this reconcile is safe.
+        logger.warn('Stale writer RECONCILE: no open PR for branch, skipping', {
+          projectId, runId, nodeId, branchName, nodeStatus: node.status,
+        });
+        break;
       }
       const pr = prs[0]!;
 
@@ -764,13 +768,12 @@ async function runReconcile(
 
       const prs = await github.listPullRequests(repo, branchName);
       if (prs.length === 0) {
-        if (node.status === 'MERGED') {
-          logger.info('Stale editor RECONCILE: PR already merged, skipping', {
-            projectId, runId, nodeId, branchName,
-          });
-          break;
-        }
-        throw new Error(`No open PR found for branch: ${branchName}`);
+        // See writer case for rationale — soft no-op instead of throw to
+        // avoid poisoning the FIFO queue via Lambda's recursion detector.
+        logger.warn('Stale editor RECONCILE: no open PR for branch, skipping', {
+          projectId, runId, nodeId, branchName, nodeStatus: node.status,
+        });
+        break;
       }
       const pr = prs[0]!;
 
@@ -879,13 +882,12 @@ async function runReconcile(
 
       const prs = await github.listPullRequests(repo, branchName);
       if (prs.length === 0) {
-        if (node.status === 'MERGED') {
-          logger.info('Stale reviser RECONCILE: PR already merged, skipping', {
-            projectId, runId, nodeId, branchName,
-          });
-          break;
-        }
-        throw new Error(`No open PR found for branch: ${branchName}`);
+        // See writer case for rationale — soft no-op instead of throw to
+        // avoid poisoning the FIFO queue via Lambda's recursion detector.
+        logger.warn('Stale reviser RECONCILE: no open PR for branch, skipping', {
+          projectId, runId, nodeId, branchName, nodeStatus: node.status,
+        });
+        break;
       }
       const pr = prs[0]!;
 
