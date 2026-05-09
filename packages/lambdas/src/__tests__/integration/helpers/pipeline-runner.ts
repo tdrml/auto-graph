@@ -16,6 +16,7 @@ import { handler as reviseChapterHandler } from '../../../handlers/revise-chapte
 import { handler as mergeChapterHandler } from '../../../handlers/merge-chapter.js';
 import { handler as continuityCheckHandler } from '../../../handlers/continuity-check.js';
 import { handler as continuityAuditHandler } from '../../../handlers/continuity-audit.js';
+import { handler as continuityFixerHandler } from '../../../handlers/continuity-fixer.js';
 import { handler as finalReviewHandler } from '../../../handlers/final-review.js';
 import { handler as reconcileEnqueuerHandler } from '../../../handlers/reconcile-enqueuer.js';
 
@@ -35,6 +36,7 @@ const HANDLER_MAP: Record<string, SQSHandlerFn> = {
   MERGE_CHAPTER: mergeChapterHandler,
   CONTINUITY_CHECK: continuityCheckHandler,
   CONTINUITY_AUDIT: continuityAuditHandler,
+  CONTINUITY_FIX: continuityFixerHandler,
   FINAL_REVIEW: finalReviewHandler,
 };
 

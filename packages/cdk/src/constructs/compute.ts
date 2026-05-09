@@ -32,6 +32,7 @@ const TASK_CONFIGS: TaskConfig[] = [
   { name: 'reviser', cpu: 2048, memoryLimitMiB: 8192, timeoutMinutes: 45 },
   { name: 'continuity-checker', cpu: 2048, memoryLimitMiB: 8192, timeoutMinutes: 15 },
   { name: 'auditor', cpu: 2048, memoryLimitMiB: 8192, timeoutMinutes: 120 },
+  { name: 'fixer', cpu: 2048, memoryLimitMiB: 8192, timeoutMinutes: 60 },
 ];
 
 function toPascalCase(str: string): string {

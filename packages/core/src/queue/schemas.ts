@@ -84,6 +84,11 @@ export const ContinuityAuditSchema = z.object({
   projectId: z.string().min(1),
 });
 
+export const ContinuityFixSchema = z.object({
+  type: z.literal('CONTINUITY_FIX'),
+  projectId: z.string().min(1),
+});
+
 export const FinalReviewSchema = z.object({
   type: z.literal('FINAL_REVIEW'),
   projectId: z.string().min(1),
@@ -102,6 +107,7 @@ export const WorkItemSchema = z.discriminatedUnion('type', [
   MergeChapterSchema,
   ContinuityCheckSchema,
   ContinuityAuditSchema,
+  ContinuityFixSchema,
   TriggerNextChapterSchema,
   ReconcileSweepSchema,
   FinalReviewSchema,

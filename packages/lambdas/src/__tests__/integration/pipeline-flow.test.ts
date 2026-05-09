@@ -199,6 +199,8 @@ describe('Full pipeline flow (1-chapter project)', () => {
       'TRIGGER_NEXT_CHAPTER',
       'CONTINUITY_AUDIT',
       'RECONCILE', // auditor
+      'CONTINUITY_FIX',
+      'RECONCILE', // fixer
       'FINAL_REVIEW',
     ];
 

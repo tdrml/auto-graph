@@ -411,7 +411,8 @@ async function runReconcile(
       const repo = { owner: config.GITHUB_ORG, repo: project.repoName };
 
       // Auditor failure should not block the pipeline — create a GitHub issue
-      // for visibility, then skip to FINAL_REVIEW
+      // for visibility, then skip to FINAL_REVIEW (bypassing the fixer, since
+      // there is no audit report for it to read).
       if (agentRun.workerType === 'auditor') {
         await github.createIssue(
           repo,
@@ -438,6 +439,38 @@ async function runReconcile(
           runId,
         );
         logger.info('Enqueued FINAL_REVIEW despite auditor failure (feed-forward)', {
+          projectId, runId,
+        });
+      } else if (agentRun.workerType === 'fixer') {
+        // Fixer failure should not block the pipeline — create a GitHub issue
+        // for visibility, then proceed to FINAL_REVIEW. Any auto-fixes the
+        // fixer applied before failing are already on main; unfixed issues
+        // surface to the human reviewer via the audit report.
+        await github.createIssue(
+          repo,
+          `Continuity fixer failed (run ${runId})`,
+          [
+            `The continuity fixer ECS task failed with exit code \`${exitCode}\`.`,
+            '',
+            '**Details:**',
+            `- **Project:** \`${projectId}\``,
+            `- **Run ID:** \`${runId}\``,
+            `- **Exit code:** \`${exitCode}\``,
+            '',
+            'The pipeline has continued to final review. Continuity issues flagged by the auditor may remain unfixed — see `notes/continuity-audit-report.md` and check CloudWatch logs for the ECS task.',
+            '',
+            '_This issue was created automatically by auto-graph._',
+          ].join('\n'),
+          [`project:${projectId}`, 'fixer-failure'],
+        );
+        logger.info('Created GitHub issue for fixer failure', { projectId, runId });
+
+        await enqueueReaction(
+          config.SQS_QUEUE_URL,
+          { type: 'FINAL_REVIEW', projectId },
+          runId,
+        );
+        logger.info('Enqueued FINAL_REVIEW despite fixer failure (feed-forward)', {
           projectId, runId,
         });
       } else if (agentRun.nodeId !== undefined) {
@@ -552,6 +585,11 @@ async function runReconcile(
             );
             reEnqueued = true;
           }
+          // Note: auditor and fixer failures are handled above with explicit
+          // GitHub-issue creation and feed-forward to FINAL_REVIEW; they are
+          // intentionally not retried here because their failures are reached
+          // via the early `if (agentRun.workerType === 'auditor' | 'fixer')`
+          // branches and never fall through to this block.
           if (reEnqueued) {
             logger.info('Transient failure (no nodeId), re-enqueued for retry', {
               projectId, runId, workerType: agentRun.workerType, failedAttempts,
@@ -928,14 +966,34 @@ async function runReconcile(
     }
 
     case 'auditor': {
-      // Auditor completed the full-book continuity audit — proceed to final review
+      // Auditor completed the full-book continuity audit — hand off to the
+      // fixer. The fixer reads notes/audit-workspace/issues.json itself and
+      // self-no-ops (clean exit, no commits) when the audit found nothing,
+      // so we enqueue CONTINUITY_FIX unconditionally rather than reading
+      // the report from GitHub here.
+      await enqueueReaction(
+        config.SQS_QUEUE_URL,
+        { type: 'CONTINUITY_FIX', projectId },
+        runId,
+      );
+
+      logger.info('Auditor succeeded, enqueued CONTINUITY_FIX', {
+        projectId,
+        runId,
+      });
+      break;
+    }
+
+    case 'fixer': {
+      // Fixer completed (either applied fixes or no-opped on a clean audit).
+      // Proceed to final review.
       await enqueueReaction(
         config.SQS_QUEUE_URL,
         { type: 'FINAL_REVIEW', projectId },
         runId,
       );
 
-      logger.info('Auditor succeeded, enqueued FINAL_REVIEW', {
+      logger.info('Fixer succeeded, enqueued FINAL_REVIEW', {
         projectId,
         runId,
       });

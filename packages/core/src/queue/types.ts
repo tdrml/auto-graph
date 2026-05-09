@@ -12,6 +12,7 @@ import type {
   MergeChapterSchema,
   ContinuityCheckSchema,
   ContinuityAuditSchema,
+  ContinuityFixSchema,
   TriggerNextChapterSchema,
   ReconcileSweepSchema,
   FinalReviewSchema,
@@ -30,6 +31,7 @@ export type ReviseChapterItem = z.infer<typeof ReviseChapterSchema>;
 export type MergeChapterItem = z.infer<typeof MergeChapterSchema>;
 export type ContinuityCheckItem = z.infer<typeof ContinuityCheckSchema>;
 export type ContinuityAuditItem = z.infer<typeof ContinuityAuditSchema>;
+export type ContinuityFixItem = z.infer<typeof ContinuityFixSchema>;
 export type TriggerNextChapterItem = z.infer<typeof TriggerNextChapterSchema>;
 export type ReconcileSweepItem = z.infer<typeof ReconcileSweepSchema>;
 export type FinalReviewItem = z.infer<typeof FinalReviewSchema>;

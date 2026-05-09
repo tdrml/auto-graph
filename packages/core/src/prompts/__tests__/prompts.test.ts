@@ -6,6 +6,7 @@ import { buildEditorPrompt } from '../editor.js';
 import { buildReviserPrompt } from '../reviser.js';
 import { buildContinuityCheckerPrompt } from '../continuity-checker.js';
 import { buildAuditorPrompt } from '../auditor.js';
+import { buildContinuityFixerPrompt } from '../continuity-fixer.js';
 import { buildSharedPreamble, GUARD_RAILS, CLI_INSTRUCTIONS, REPO_CONVENTIONS } from '../shared.js';
 import { ProjectType } from '../../config/schemas.js';
 import type { ContinuityState } from '../../writing/types.js';
@@ -934,5 +935,118 @@ describe('buildAuditorPrompt — series support', () => {
   it('adds SERIES_INCONSISTENCY issue category', () => {
     const result = buildAuditorPrompt({ ...baseParams, seriesBookNumber: 2 });
     expect(result).toContain('SERIES_INCONSISTENCY');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildContinuityFixerPrompt
+// ---------------------------------------------------------------------------
+
+describe('buildContinuityFixerPrompt', () => {
+  const params: Parameters<typeof buildContinuityFixerPrompt>[0] = {
+    chapterCount: 24,
+    repoName: 'the-dark-tower',
+  };
+
+  it('returns a non-empty string', () => {
+    const result = buildContinuityFixerPrompt(params);
+    expect(result.length).toBeGreaterThan(0);
+  });
+
+  it('includes the chapter count', () => {
+    const result = buildContinuityFixerPrompt(params);
+    expect(result).toContain('24');
+  });
+
+  it('includes the repo name', () => {
+    const result = buildContinuityFixerPrompt(params);
+    expect(result).toContain('the-dark-tower');
+  });
+
+  it('references the audit report and issues file as inputs', () => {
+    const result = buildContinuityFixerPrompt(params);
+    expect(result).toContain('notes/continuity-audit-report.md');
+    expect(result).toContain('notes/audit-workspace/issues.json');
+  });
+
+  it('references the world-state file as a reconciliation input', () => {
+    const result = buildContinuityFixerPrompt(params);
+    expect(result).toContain('notes/audit-workspace/world-state.json');
+  });
+
+  it('classifies issues into MINIMAL_EDIT, MULTI_EDIT, and UNFIXABLE', () => {
+    const result = buildContinuityFixerPrompt(params);
+    expect(result).toContain('MINIMAL_EDIT');
+    expect(result).toContain('MULTI_EDIT');
+    expect(result).toContain('UNFIXABLE');
+  });
+
+  it('lists per-category guidance for every audit issue category', () => {
+    const result = buildContinuityFixerPrompt(params);
+    expect(result).toContain('CONTRADICTION');
+    expect(result).toContain('CHARACTER_INCONSISTENCY');
+    expect(result).toContain('TIMELINE_ERROR');
+    expect(result).toContain('LOCATION_ERROR');
+    expect(result).toContain('UNRESOLVED_THREAD');
+  });
+
+  it('instructs unfixable issues to be documented in unfixable-issues.md', () => {
+    const result = buildContinuityFixerPrompt(params);
+    expect(result).toContain('notes/audit-workspace/unfixable-issues.md');
+  });
+
+  it('instructs the no-op exit when the audit found zero issues', () => {
+    const result = buildContinuityFixerPrompt(params);
+    expect(result).toContain('No-op Completion');
+    expect(result).toContain('empty array');
+  });
+
+  it('instructs commit-and-push using git', () => {
+    const result = buildContinuityFixerPrompt(params);
+    expect(result).toContain('git add');
+    expect(result).toContain('git commit');
+    expect(result).toContain('git push');
+  });
+
+  it('instructs gh issue creation when there are unfixable findings', () => {
+    const result = buildContinuityFixerPrompt(params);
+    expect(result).toContain('gh issue create');
+    expect(result).toContain('continuity-fix');
+  });
+
+  it('includes shared guard rails', () => {
+    const result = buildContinuityFixerPrompt(params);
+    expect(result).toContain('Guard Rails');
+  });
+
+  it('includes shared CLI instructions', () => {
+    const result = buildContinuityFixerPrompt(params);
+    expect(result).toContain('Claude Code CLI');
+  });
+});
+
+describe('buildContinuityFixerPrompt — series support', () => {
+  const baseParams = {
+    chapterCount: 22,
+    repoName: 'the-house-remembers',
+  };
+
+  it('includes series context when seriesBookNumber is provided', () => {
+    const result = buildContinuityFixerPrompt({ ...baseParams, seriesBookNumber: 2 });
+    expect(result).toContain('Series Context');
+    expect(result).toContain('Book 2');
+  });
+
+  it('does not include series context when seriesBookNumber is absent', () => {
+    const result = buildContinuityFixerPrompt(baseParams);
+    expect(result).not.toContain('Series Context');
+  });
+
+  it('references previous book reference materials when in a series', () => {
+    const result = buildContinuityFixerPrompt({ ...baseParams, seriesBookNumber: 2 });
+    expect(result).toContain('reference/series-bible.md');
+    expect(result).toContain('reference/book-N/outline/character-bible.md');
+    expect(result).toContain('reference/book-N/outline/world-bible.md');
+    expect(result).toContain('reference/book-N/notes/continuity-state.json');
   });
 });

@@ -121,6 +121,8 @@ export const BASE_ENV: Record<string, string> = {
     'arn:aws:ecs:us-east-1:123456789:task-definition/continuity-checker:1',
   AUDITOR_TASK_DEF_ARN:
     'arn:aws:ecs:us-east-1:123456789:task-definition/auditor:1',
+  FIXER_TASK_DEF_ARN:
+    'arn:aws:ecs:us-east-1:123456789:task-definition/fixer:1',
 };
 
 /** Fake ECS task ARN returned by the mocked launchECSTask. */

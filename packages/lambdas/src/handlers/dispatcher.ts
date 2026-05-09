@@ -15,6 +15,7 @@ import { handle as handleReviseChapter } from './revise-chapter.js';
 import { handle as handleMergeChapter } from './merge-chapter.js';
 import { handle as handleContinuityCheck } from './continuity-check.js';
 import { handle as handleContinuityAudit } from './continuity-audit.js';
+import { handle as handleContinuityFix } from './continuity-fixer.js';
 import { handle as handleFinalReview } from './final-review.js';
 
 type HandlerFn = (workItem: WorkItem, context: HandlerContext) => Promise<void>;
@@ -33,6 +34,7 @@ const handlers: Record<string, HandlerFn> = {
   MERGE_CHAPTER: handleMergeChapter,
   CONTINUITY_CHECK: handleContinuityCheck,
   CONTINUITY_AUDIT: handleContinuityAudit,
+  CONTINUITY_FIX: handleContinuityFix,
   FINAL_REVIEW: handleFinalReview,
 };
 
