@@ -16,6 +16,7 @@ export const MESSAGE_TYPES = [
   'merge-chapter',
   'continuity-check',
   'continuity-audit',
+  'continuity-fix',
   'final-review',
 ] as const;
 

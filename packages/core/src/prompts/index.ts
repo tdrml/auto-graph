@@ -19,4 +19,7 @@ export type { ContinuityCheckerPromptParams } from './continuity-checker.js';
 export { buildAuditorPrompt } from './auditor.js';
 export type { AuditorPromptParams } from './auditor.js';
 
+export { buildContinuityFixerPrompt } from './continuity-fixer.js';
+export type { ContinuityFixerPromptParams } from './continuity-fixer.js';
+
 export { buildSharedPreamble, GUARD_RAILS, CLI_INSTRUCTIONS, REPO_CONVENTIONS } from './shared.js';

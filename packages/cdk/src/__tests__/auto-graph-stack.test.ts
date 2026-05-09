@@ -186,8 +186,8 @@ describe('AutoGraphStack', () => {
   });
 
   describe('ECS Task Definitions', () => {
-    it('creates exactly 7 Fargate task definitions', () => {
-      template.resourceCountIs('AWS::ECS::TaskDefinition', 7);
+    it('creates exactly 8 Fargate task definitions', () => {
+      template.resourceCountIs('AWS::ECS::TaskDefinition', 8);
     });
 
     it('creates outliner task def with 2 vCPU / 8 GB', () => {
@@ -248,6 +248,15 @@ describe('AutoGraphStack', () => {
     it('creates auditor task def with 2 vCPU / 8 GB', () => {
       template.hasResourceProperties('AWS::ECS::TaskDefinition', {
         Family: 'test-auditor',
+        Cpu: '2048',
+        Memory: '8192',
+        RequiresCompatibilities: ['FARGATE'],
+      });
+    });
+
+    it('creates fixer task def with 2 vCPU / 8 GB', () => {
+      template.hasResourceProperties('AWS::ECS::TaskDefinition', {
+        Family: 'test-fixer',
         Cpu: '2048',
         Memory: '8192',
         RequiresCompatibilities: ['FARGATE'],

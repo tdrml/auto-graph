@@ -76,7 +76,8 @@ export type WorkerType =
   | 'editor'
   | 'reviser'
   | 'continuity-checker'
-  | 'auditor';
+  | 'auditor'
+  | 'fixer';
 
 export type AgentRunStatus =
   | 'PENDING'
