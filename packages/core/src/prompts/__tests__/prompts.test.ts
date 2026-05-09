@@ -907,6 +907,135 @@ describe('buildEditorPrompt — series support', () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// buildEditorPrompt — non-fiction gate
+// ---------------------------------------------------------------------------
+
+describe('buildEditorPrompt — non-fiction gate', () => {
+  const baseParams = {
+    chapterNumber: 1,
+    style: testStyle,
+    wordCountTarget: 4000,
+    continuityState: baseContinuityState,
+    prNumber: 42,
+  };
+
+  it('uses fiction criteria by default (no projectType passed)', () => {
+    const result = buildEditorPrompt(baseParams);
+    expect(result).toContain('CHARACTER');
+    expect(result).toContain('PACING');
+    expect(result).toContain('Climax Execution');
+    expect(result).not.toContain('Sourcing Discipline');
+  });
+
+  it('uses fiction criteria for NOVEL projectType', () => {
+    const result = buildEditorPrompt({ ...baseParams, projectType: ProjectType.NOVEL });
+    expect(result).toContain('CHARACTER');
+    expect(result).toContain('PACING');
+    expect(result).not.toContain('Sourcing Discipline');
+  });
+
+  it('uses fiction criteria for NOVELLA projectType', () => {
+    const result = buildEditorPrompt({ ...baseParams, projectType: ProjectType.NOVELLA });
+    expect(result).toContain('CHARACTER');
+    expect(result).toContain('PACING');
+  });
+
+  it('uses fiction criteria for SHORT_STORY_COLLECTION projectType', () => {
+    const result = buildEditorPrompt({ ...baseParams, projectType: ProjectType.SHORT_STORY_COLLECTION });
+    expect(result).toContain('CHARACTER');
+    expect(result).toContain('PACING');
+  });
+
+  it('uses non-fiction criteria for NON_FICTION projectType', () => {
+    const result = buildEditorPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('Sourcing Discipline');
+    expect(result).toContain('Subject Fidelity');
+    expect(result).toContain('Argument and Flow');
+    expect(result).toContain('Factual Continuity');
+  });
+
+  it('non-fiction criteria omit fiction-specific categories', () => {
+    const result = buildEditorPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    // The non-fiction category list should not include PACING or CHARACTER as standalone categories.
+    // PLOT, WORD_COUNT, STYLE, PROSE, CONTINUITY remain; SOURCING/SUBJECT/ARGUMENT replace the fiction-specific ones.
+    expect(result).not.toContain('Pacing and Scene Structure');
+    expect(result).not.toContain('Character Voice');
+    expect(result).not.toContain('Subtext and Dialogue');
+    expect(result).not.toContain('Climax Execution');
+  });
+
+  it('non-fiction criteria explicitly forbid scene-grade demands', () => {
+    const result = buildEditorPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('do NOT demand "scene-grade"');
+  });
+
+  it('non-fiction criteria call out fabrication watch with sub-classes', () => {
+    const result = buildEditorPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('FABRICATION');
+    expect(result).toContain('CITATION');
+    expect(result).toContain('HEDGING');
+    expect(result).toContain('UNSOURCED SPECIFIC');
+  });
+
+  it('non-fiction category list contains SOURCING and replaces fiction-only categories', () => {
+    const result = buildEditorPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    // Find the line listing the categories (CATEGORY is one of: ...)
+    expect(result).toContain('SOURCING');
+    expect(result).toContain('SUBJECT');
+    expect(result).toContain('ARGUMENT');
+    // PLOT, WORD_COUNT, STYLE, PROSE, CONTINUITY are still part of the list
+    expect(result).toContain('PLOT');
+    expect(result).toContain('WORD_COUNT');
+  });
+
+  it('non-fiction prompt names the genre explicitly in the role intro', () => {
+    const result = buildEditorPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('non-fiction');
+    expect(result).toContain('public-record');
+  });
+
+  it('non-fiction Reference Materials reframes character bible and world bible for non-fiction', () => {
+    const result = buildEditorPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('subject profiles drawn from the public record');
+    expect(result).toContain('working bibliography');
+  });
+
+  it('non-fiction prompt still preserves shared scaffolding (verdict, gh pr review, guard rails)', () => {
+    const result = buildEditorPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('Guard Rails');
+    expect(result).toContain('gh pr comment 42');
+    expect(result).toContain('gh pr review 42 --approve');
+    expect(result).toContain('gh pr review 42 --request-changes');
+    expect(result).toContain('VERDICT: APPROVE');
+    expect(result).toContain('VERDICT: REQUEST_CHANGES');
+    expect(result).toContain('SELF-OWNED PR FALLBACK');
+  });
+
+  it('non-fiction prompt still respects style.tense, style.pov, word count', () => {
+    const result = buildEditorPrompt({
+      ...baseParams,
+      projectType: ProjectType.NON_FICTION,
+      wordCountTarget: 2916,
+    });
+    expect(result).toContain('literary');
+    expect(result).toContain('past');
+    expect(result).toContain('third-limited');
+    expect(result).toContain('2,916');
+  });
+
+  it('non-fiction prompt supports series mode (adds Series Continuity)', () => {
+    const result = buildEditorPrompt({
+      ...baseParams,
+      projectType: ProjectType.NON_FICTION,
+      seriesBookNumber: 2,
+    });
+    expect(result).toContain('Series Continuity');
+    expect(result).toContain('Book 2');
+    expect(result).toContain('SERIES_CONTINUITY');
+  });
+});
+
 describe('buildAuditorPrompt — series support', () => {
   const baseParams = {
     chapterCount: 22,
@@ -1048,5 +1177,410 @@ describe('buildContinuityFixerPrompt — series support', () => {
     expect(result).toContain('reference/book-N/outline/character-bible.md');
     expect(result).toContain('reference/book-N/outline/world-bible.md');
     expect(result).toContain('reference/book-N/notes/continuity-state.json');
+  });
+});
+
+// ===========================================================================
+// Non-fiction gates (fiction → non-fiction prompt-content swap)
+// ===========================================================================
+
+// ---------------------------------------------------------------------------
+// buildOutlinerPrompt — non-fiction gate
+// ---------------------------------------------------------------------------
+
+describe('buildOutlinerPrompt — non-fiction gate', () => {
+  const baseParams = {
+    title: 'The Phoenix Three',
+    premise: 'A reported business biography of three founders.',
+    genre: 'Business biography',
+    targetWordCount: 35000,
+    chapterCount: 12,
+    style: testStyle,
+  };
+
+  it('uses fiction architecture for NOVEL', () => {
+    const result = buildOutlinerPrompt({ ...baseParams, projectType: ProjectType.NOVEL });
+    expect(result).toContain('Story Architecture');
+    expect(result).toContain('Climax — the chapter that justifies every chapter before it');
+    expect(result).toContain('Want / Need / Flaw / Lie they believe / Ghost');
+    expect(result).not.toContain('Reporting Architecture');
+  });
+
+  it('uses non-fiction reporting architecture for NON_FICTION', () => {
+    const result = buildOutlinerPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('Reporting Architecture');
+    expect(result).toContain('Subject portraits');
+    expect(result).toContain('public record');
+    expect(result).toContain('structural anchors');
+    expect(result).not.toContain('Story Architecture');
+  });
+
+  it('non-fiction outliner forbids invented arcs on real subjects', () => {
+    const result = buildOutlinerPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('do **not** design a fictional arc');
+    expect(result).toContain('Real people do not have lies-they-believe or ghosts');
+    expect(result).toContain('Explicitly NOT included');
+  });
+
+  it('non-fiction outliner replaces Climax with structural-anchor chapter concept', () => {
+    const result = buildOutlinerPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('structural-anchor chapter');
+    expect(result).toContain('founding decision');
+    expect(result).toContain('recognition payoff');
+    expect(result).toContain('pivot');
+    expect(result).not.toContain('Climax — the chapter that justifies every chapter before it');
+  });
+
+  it('non-fiction outliner names fabrication failure modes', () => {
+    const result = buildOutlinerPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('Fabricated dramatization');
+    expect(result).toContain('Hagiography');
+    expect(result).toContain('Tell-all');
+    expect(result).toContain('Imagined interior on real people');
+  });
+
+  it('non-fiction outliner mandates web research', () => {
+    const result = buildOutlinerPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('WebSearch and WebFetch');
+    expect(result).toContain('working bibliography');
+  });
+
+  it('non-fiction outliner replaces character bible spec with subject bible (no want/need/flaw)', () => {
+    const result = buildOutlinerPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('subject bible');
+    expect(result).toContain('Public-record biographical facts');
+    expect(result).toContain('Notable verbatim quotes');
+  });
+
+  it('non-fiction outliner replaces world bible with institutional landscape', () => {
+    const result = buildOutlinerPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('institutional landscape');
+    expect(result).toContain('Named organizations, programs, products, regulations');
+  });
+
+  it('non-fiction outliner research-notes spec demands working bibliography and on-sourcing front matter', () => {
+    const result = buildOutlinerPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('Working bibliography');
+    expect(result).toContain('On Sourcing');
+  });
+
+  it('non-fiction outliner preserves shared scaffolding (project brief, completion, file paths)', () => {
+    const result = buildOutlinerPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('The Phoenix Three');
+    expect(result).toContain('Business biography');
+    expect(result).toContain('35,000');
+    expect(result).toContain('outline/master-outline.md');
+    expect(result).toContain('outline/character-bible.md');
+    expect(result).toContain('outline/world-bible.md');
+    expect(result).toContain('notes/research-notes.md');
+    expect(result).toContain('Guard Rails');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildPlannerPrompt — non-fiction gate
+// ---------------------------------------------------------------------------
+
+describe('buildPlannerPrompt — non-fiction gate', () => {
+  it('uses fiction climax-convergence rule by default', () => {
+    const result = buildPlannerPrompt({ chapterCount: 10 });
+    expect(result).toContain('Climax convergence');
+    expect(result).not.toContain('Structural-anchor convergence');
+  });
+
+  it('uses non-fiction structural-anchor convergence rule for NON_FICTION', () => {
+    const result = buildPlannerPrompt({ chapterCount: 10, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('Structural-anchor convergence');
+    expect(result).toContain('founding decision');
+    expect(result).not.toContain('Climax convergence');
+  });
+
+  it('non-fiction planner reframes reference-materials guidance', () => {
+    const result = buildPlannerPrompt({ chapterCount: 10, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('subject bible');
+    expect(result).toContain('institutional landscape');
+    expect(result).toContain('structural-function labels');
+  });
+
+  it('non-fiction planner preserves task-graph schema and shared scaffolding', () => {
+    const result = buildPlannerPrompt({ chapterCount: 10, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('task-graph.json');
+    expect(result).toContain('"nodes"');
+    expect(result).toContain('"batches"');
+    expect(result).toContain('Guard Rails');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildWriterPrompt — non-fiction gate
+// ---------------------------------------------------------------------------
+
+describe('buildWriterPrompt — non-fiction gate', () => {
+  const baseParams = {
+    chapterNumber: 5,
+    chapterOutline: '## Chapter 5: The Decision\n\nThe founding decision in 2014.',
+    predecessorChapters: [3, 4],
+    continuityState: baseContinuityState,
+    style: testStyle,
+    wordCountTarget: 4000,
+  };
+
+  it('uses fiction craft (scene structure, show/tell) by default', () => {
+    const result = buildWriterPrompt(baseParams);
+    expect(result).toContain('Scene structure');
+    expect(result).toContain('Objective');
+    expect(result).toContain('Obstacle');
+    expect(result).toContain('Show pivotal moments; tell connective tissue');
+    expect(result).not.toContain('Paragraph-grade analytical structure');
+  });
+
+  it('uses non-fiction craft for NON_FICTION', () => {
+    const result = buildWriterPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('Paragraph-grade analytical structure');
+    expect(result).toContain('Sourcing discipline');
+    expect(result).toContain('Where scene-grade rendering IS allowed');
+    expect(result).not.toContain('Scene structure\n\nBuild each scene');
+  });
+
+  it('non-fiction writer explicitly forbids fabrication classes', () => {
+    const result = buildWriterPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('Imagined interior is never allowed');
+    expect(result).toContain('Imagined named participants are never allowed');
+    expect(result).toContain('Imagined sensory texture is never allowed');
+    expect(result).toContain('You cannot fabricate');
+  });
+
+  it('non-fiction writer swaps the AI-cliche watchlist for non-fiction tics observed in editor reviews', () => {
+    const result = buildWriterPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('"the kind of X"');
+    expect(result).toContain('"What X taught / bought / added"');
+    expect(result).toContain('Inversion-aphorism patterns');
+    expect(result).toContain('Hyphen-stack noun phrases');
+    expect(result).toContain('Sourcing meta-commentary inside the prose');
+  });
+
+  it('non-fiction writer mandates WebSearch / WebFetch in writing instructions', () => {
+    const result = buildWriterPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('WebSearch');
+    expect(result).toContain('WebFetch');
+  });
+
+  it('non-fiction writer replaces climax handling with structural-anchor handling', () => {
+    const result = buildWriterPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('When this chapter is the structural anchor');
+    expect(result).not.toContain('When this chapter is the climax');
+  });
+
+  it('non-fiction writer reference-materials reframes bibles and includes working bibliography', () => {
+    const result = buildWriterPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('Subject bible');
+    expect(result).toContain('Institutional landscape');
+    expect(result).toContain('Working bibliography');
+  });
+
+  it('non-fiction writer preserves shared scaffolding (chapter file path, word count, completion, gh pr create)', () => {
+    const result = buildWriterPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('manuscript/chapter-05.md');
+    expect(result).toContain('4,000');
+    expect(result).toContain('gh pr create');
+    expect(result).toContain('Guard Rails');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildReviserPrompt — non-fiction gate
+// ---------------------------------------------------------------------------
+
+describe('buildReviserPrompt — non-fiction gate', () => {
+  const baseParams = {
+    reviewComments: '**[SOURCING / CITATION]** quote needs publication.',
+    style: testStyle,
+    wordCountTarget: 4000,
+    revisionRound: 1,
+    chapterNumber: 5,
+  };
+
+  it('uses fiction reference-materials and instructions by default', () => {
+    const result = buildReviserPrompt(baseParams);
+    expect(result).toContain('character profiles, voice signatures, want/need/flaw');
+    expect(result).not.toContain('Subject bible');
+  });
+
+  it('uses non-fiction reference-materials and SOURCING-aware instructions for NON_FICTION', () => {
+    const result = buildReviserPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('Subject bible');
+    expect(result).toContain('Working bibliography');
+    expect(result).toContain('SOURCING / FABRICATION');
+    expect(result).toContain('SOURCING / CITATION');
+    expect(result).toContain('SOURCING / HEDGING');
+    expect(result).toContain('verify before editing');
+  });
+
+  it('non-fiction reviser self-check requires citation and hedging, forbids new fabrication', () => {
+    const result = buildReviserPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('Every direct quote in the revised passages still names its publication source');
+    expect(result).toContain('Every analytical inference in the revised passages is explicitly hedged');
+    expect(result).toContain('No new invented texture');
+  });
+
+  it('non-fiction reviser preserves shared scaffolding', () => {
+    const result = buildReviserPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('manuscript/chapter-05.md');
+    expect(result).toContain('round 1');
+    expect(result).toContain('Guard Rails');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildContinuityCheckerPrompt — non-fiction gate
+// ---------------------------------------------------------------------------
+
+describe('buildContinuityCheckerPrompt — non-fiction gate', () => {
+  const baseParams = {
+    chapterNumber: 5,
+    existingContinuityState: baseContinuityState,
+  };
+
+  it('uses fiction issue types by default', () => {
+    const result = buildContinuityCheckerPrompt(baseParams);
+    expect(result).toContain('CHARACTER consistency');
+    expect(result).toContain('PLOT_THREAD consistency');
+    expect(result).toContain('WORLD_STATE consistency');
+    expect(result).toContain('narrative summary');
+  });
+
+  it('uses non-fiction factual-consistency types for NON_FICTION', () => {
+    const result = buildContinuityCheckerPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('SUBJECT consistency');
+    expect(result).toContain('ENTITY consistency');
+    expect(result).toContain('CITATION consistency');
+    expect(result).toContain('SOURCING completeness');
+    expect(result).toContain('Factual Continuity Audit');
+  });
+
+  it('non-fiction continuity-checker reframes the JSON schema with non-fiction semantics in comments', () => {
+    const result = buildContinuityCheckerPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('Subjects (real people)');
+    expect(result).toContain('public-record');
+    expect(result).toContain('Analytical threads');
+    expect(result).toContain('Cited factual claims');
+  });
+
+  it('non-fiction continuity-checker chapter summary is a factual summary keyed to claims, not narrative', () => {
+    const result = buildContinuityCheckerPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('factual summary');
+    expect(result).toContain('central analytical claim');
+    expect(result).toContain('factual checkpoint');
+  });
+
+  it('non-fiction continuity-checker preserves shared scaffolding and file paths', () => {
+    const result = buildContinuityCheckerPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('continuity-delta.json');
+    expect(result).toContain('continuity-report-chapter-05.md');
+    expect(result).toContain('notes/chapter-05-summary.md');
+    expect(result).toContain('Guard Rails');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildAuditorPrompt — non-fiction gate
+// ---------------------------------------------------------------------------
+
+describe('buildAuditorPrompt — non-fiction gate', () => {
+  const baseParams = {
+    chapterCount: 12,
+    repoName: 'the-phoenix-three',
+  };
+
+  it('uses fiction issue categories by default', () => {
+    const result = buildAuditorPrompt(baseParams);
+    expect(result).toContain('UNRESOLVED_THREAD');
+    expect(result).toContain('CHARACTER_INCONSISTENCY');
+    expect(result).toContain('LOCATION_ERROR');
+    expect(result).not.toContain('SUBJECT_INCONSISTENCY');
+    expect(result).not.toContain('CITATION_ERROR');
+  });
+
+  it('uses non-fiction factual issue categories for NON_FICTION', () => {
+    const result = buildAuditorPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('UNSUPPORTED_CLAIM');
+    expect(result).toContain('SUBJECT_INCONSISTENCY');
+    expect(result).toContain('ENTITY_ERROR');
+    expect(result).toContain('CITATION_ERROR');
+    expect(result).not.toContain('UNRESOLVED_THREAD');
+    expect(result).not.toContain('CHARACTER_INCONSISTENCY');
+    expect(result).not.toContain('LOCATION_ERROR');
+  });
+
+  it('non-fiction auditor world-state schema illustrates non-fiction semantics', () => {
+    const result = buildAuditorPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('publicTitle');
+    expect(result).toContain('source');
+    expect(result).toContain('Analytical threads');
+  });
+
+  it('non-fiction auditor focuses on factual contradictions and citation/quote correctness', () => {
+    const result = buildAuditorPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('holistic factual audit');
+    expect(result).toContain('cumulative factual state');
+    expect(result).toContain('factual contradictions and sourcing/citation issues');
+  });
+
+  it('non-fiction auditor preserves shared scaffolding (mkdir audit-workspace, gh issue create, sequential)', () => {
+    const result = buildAuditorPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('mkdir -p notes/audit-workspace');
+    expect(result).toContain('gh issue create');
+    expect(result).toContain('continuity-audit-report.md');
+    expect(result).toContain('sequentially');
+    expect(result).toContain('Guard Rails');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildContinuityFixerPrompt — non-fiction gate
+// ---------------------------------------------------------------------------
+
+describe('buildContinuityFixerPrompt — non-fiction gate', () => {
+  const baseParams = {
+    chapterCount: 12,
+    repoName: 'the-phoenix-three',
+  };
+
+  it('uses fiction reconciliation principles and categories by default', () => {
+    const result = buildContinuityFixerPrompt(baseParams);
+    expect(result).toContain('The bibles win');
+    expect(result).toContain('Never edit the climax or denouement');
+    expect(result).toContain('UNRESOLVED_THREAD');
+    expect(result).not.toContain('The public record wins');
+  });
+
+  it('uses non-fiction reconciliation principles for NON_FICTION', () => {
+    const result = buildContinuityFixerPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('The public record wins');
+    expect(result).toContain('Never edit the structural-anchor chapter');
+    expect(result).toContain('use WebFetch on the cited source to verify');
+  });
+
+  it('non-fiction fixer per-category guidance covers SOURCING / CITATION / SUBJECT / ENTITY / UNSUPPORTED_CLAIM', () => {
+    const result = buildContinuityFixerPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('SUBJECT_INCONSISTENCY');
+    expect(result).toContain('ENTITY_ERROR');
+    expect(result).toContain('CITATION_ERROR');
+    expect(result).toContain('UNSUPPORTED_CLAIM');
+  });
+
+  it('non-fiction fixer self-check verifies sourcing-grounded edits and CITATION_ERROR correctness', () => {
+    const result = buildContinuityFixerPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('grounded in the public record');
+    expect(result).toContain('For CITATION_ERROR fixes');
+  });
+
+  it('non-fiction fixer preserves shared scaffolding (no-op completion, commit-per-chapter, gh issue create)', () => {
+    const result = buildContinuityFixerPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('No-op Completion');
+    expect(result).toContain('git add manuscript/chapter-NN.md');
+    expect(result).toContain('gh issue create');
+    expect(result).toContain('continuity-fix');
+    expect(result).toContain('Guard Rails');
   });
 });

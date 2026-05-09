@@ -87,6 +87,7 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
     wordCountTarget,
     revisionRound,
     chapterNumber: node.chapterNumber,
+    projectType: project.config.projectType,
   });
 
   // Acquire repo lock — only one reviser may push at a time

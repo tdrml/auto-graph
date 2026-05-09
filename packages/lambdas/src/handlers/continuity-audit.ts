@@ -47,6 +47,7 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
   const systemPrompt = buildAuditorPrompt({
     chapterCount,
     repoName: project.repoName,
+    projectType: project.config.projectType,
     seriesBookNumber: project.config.series?.bookNumber,
   });
 

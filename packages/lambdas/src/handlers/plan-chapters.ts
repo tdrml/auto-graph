@@ -37,6 +37,7 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
 
   const systemPrompt = buildPlannerPrompt({
     chapterCount: project.config.chapterCount,
+    projectType: project.config.projectType,
   });
 
   const runId = ulid();
