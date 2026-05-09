@@ -907,6 +907,135 @@ describe('buildEditorPrompt — series support', () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// buildEditorPrompt — non-fiction gate
+// ---------------------------------------------------------------------------
+
+describe('buildEditorPrompt — non-fiction gate', () => {
+  const baseParams = {
+    chapterNumber: 1,
+    style: testStyle,
+    wordCountTarget: 4000,
+    continuityState: baseContinuityState,
+    prNumber: 42,
+  };
+
+  it('uses fiction criteria by default (no projectType passed)', () => {
+    const result = buildEditorPrompt(baseParams);
+    expect(result).toContain('CHARACTER');
+    expect(result).toContain('PACING');
+    expect(result).toContain('Climax Execution');
+    expect(result).not.toContain('Sourcing Discipline');
+  });
+
+  it('uses fiction criteria for NOVEL projectType', () => {
+    const result = buildEditorPrompt({ ...baseParams, projectType: ProjectType.NOVEL });
+    expect(result).toContain('CHARACTER');
+    expect(result).toContain('PACING');
+    expect(result).not.toContain('Sourcing Discipline');
+  });
+
+  it('uses fiction criteria for NOVELLA projectType', () => {
+    const result = buildEditorPrompt({ ...baseParams, projectType: ProjectType.NOVELLA });
+    expect(result).toContain('CHARACTER');
+    expect(result).toContain('PACING');
+  });
+
+  it('uses fiction criteria for SHORT_STORY_COLLECTION projectType', () => {
+    const result = buildEditorPrompt({ ...baseParams, projectType: ProjectType.SHORT_STORY_COLLECTION });
+    expect(result).toContain('CHARACTER');
+    expect(result).toContain('PACING');
+  });
+
+  it('uses non-fiction criteria for NON_FICTION projectType', () => {
+    const result = buildEditorPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('Sourcing Discipline');
+    expect(result).toContain('Subject Fidelity');
+    expect(result).toContain('Argument and Flow');
+    expect(result).toContain('Factual Continuity');
+  });
+
+  it('non-fiction criteria omit fiction-specific categories', () => {
+    const result = buildEditorPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    // The non-fiction category list should not include PACING or CHARACTER as standalone categories.
+    // PLOT, WORD_COUNT, STYLE, PROSE, CONTINUITY remain; SOURCING/SUBJECT/ARGUMENT replace the fiction-specific ones.
+    expect(result).not.toContain('Pacing and Scene Structure');
+    expect(result).not.toContain('Character Voice');
+    expect(result).not.toContain('Subtext and Dialogue');
+    expect(result).not.toContain('Climax Execution');
+  });
+
+  it('non-fiction criteria explicitly forbid scene-grade demands', () => {
+    const result = buildEditorPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('do NOT demand "scene-grade"');
+  });
+
+  it('non-fiction criteria call out fabrication watch with sub-classes', () => {
+    const result = buildEditorPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('FABRICATION');
+    expect(result).toContain('CITATION');
+    expect(result).toContain('HEDGING');
+    expect(result).toContain('UNSOURCED SPECIFIC');
+  });
+
+  it('non-fiction category list contains SOURCING and replaces fiction-only categories', () => {
+    const result = buildEditorPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    // Find the line listing the categories (CATEGORY is one of: ...)
+    expect(result).toContain('SOURCING');
+    expect(result).toContain('SUBJECT');
+    expect(result).toContain('ARGUMENT');
+    // PLOT, WORD_COUNT, STYLE, PROSE, CONTINUITY are still part of the list
+    expect(result).toContain('PLOT');
+    expect(result).toContain('WORD_COUNT');
+  });
+
+  it('non-fiction prompt names the genre explicitly in the role intro', () => {
+    const result = buildEditorPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('non-fiction');
+    expect(result).toContain('public-record');
+  });
+
+  it('non-fiction Reference Materials reframes character bible and world bible for non-fiction', () => {
+    const result = buildEditorPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('subject profiles drawn from the public record');
+    expect(result).toContain('working bibliography');
+  });
+
+  it('non-fiction prompt still preserves shared scaffolding (verdict, gh pr review, guard rails)', () => {
+    const result = buildEditorPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
+    expect(result).toContain('Guard Rails');
+    expect(result).toContain('gh pr comment 42');
+    expect(result).toContain('gh pr review 42 --approve');
+    expect(result).toContain('gh pr review 42 --request-changes');
+    expect(result).toContain('VERDICT: APPROVE');
+    expect(result).toContain('VERDICT: REQUEST_CHANGES');
+    expect(result).toContain('SELF-OWNED PR FALLBACK');
+  });
+
+  it('non-fiction prompt still respects style.tense, style.pov, word count', () => {
+    const result = buildEditorPrompt({
+      ...baseParams,
+      projectType: ProjectType.NON_FICTION,
+      wordCountTarget: 2916,
+    });
+    expect(result).toContain('literary');
+    expect(result).toContain('past');
+    expect(result).toContain('third-limited');
+    expect(result).toContain('2,916');
+  });
+
+  it('non-fiction prompt supports series mode (adds Series Continuity)', () => {
+    const result = buildEditorPrompt({
+      ...baseParams,
+      projectType: ProjectType.NON_FICTION,
+      seriesBookNumber: 2,
+    });
+    expect(result).toContain('Series Continuity');
+    expect(result).toContain('Book 2');
+    expect(result).toContain('SERIES_CONTINUITY');
+  });
+});
+
 describe('buildAuditorPrompt — series support', () => {
   const baseParams = {
     chapterCount: 22,

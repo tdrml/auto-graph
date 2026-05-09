@@ -82,6 +82,7 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
     wordCountTarget,
     continuityState,
     prNumber,
+    projectType: project.config.projectType,
     seriesBookNumber: project.config.series?.bookNumber,
   });
 
