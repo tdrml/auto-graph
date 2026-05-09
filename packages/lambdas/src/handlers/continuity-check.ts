@@ -74,6 +74,7 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
   const systemPrompt = buildContinuityCheckerPrompt({
     chapterNumber: node.chapterNumber,
     existingContinuityState,
+    projectType: project.config.projectType,
     seriesBookNumber: project.config.series?.bookNumber,
   });
 
