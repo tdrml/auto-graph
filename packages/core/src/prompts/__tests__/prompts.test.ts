@@ -1584,3 +1584,120 @@ describe('buildContinuityFixerPrompt — non-fiction gate', () => {
     expect(result).toContain('Guard Rails');
   });
 });
+
+// ---------------------------------------------------------------------------
+// buildEditorPrompt — round-aware severity threshold
+// ---------------------------------------------------------------------------
+
+describe('buildEditorPrompt — round-aware severity threshold', () => {
+  const baseParams = {
+    chapterNumber: 1,
+    style: testStyle,
+    wordCountTarget: 4000,
+    continuityState: baseContinuityState,
+    prNumber: 42,
+  };
+
+  it('defaults to round 0 (full coverage) when revisionRound omitted', () => {
+    const result = buildEditorPrompt(baseParams);
+    expect(result).toContain('Your job at this stage is **coverage**');
+    expect(result).toContain('Report every real issue you find');
+    expect(result).toContain('REQUEST_CHANGES if any CRITICAL or MAJOR finding exists');
+  });
+
+  it('round 0 = full coverage band', () => {
+    const result = buildEditorPrompt({ ...baseParams, revisionRound: 0 });
+    expect(result).toContain('Your job at this stage is **coverage**');
+    expect(result).toContain('Verdict threshold for this round.');
+  });
+
+  it('round 2 still in full coverage band', () => {
+    const result = buildEditorPrompt({ ...baseParams, revisionRound: 2 });
+    expect(result).toContain('Your job at this stage is **coverage**');
+    expect(result).not.toContain('convergence pressure');
+    expect(result).not.toContain('Drop MINOR findings entirely');
+    expect(result).not.toContain('Report only CRITICAL findings');
+  });
+
+  it('round 3 enters major-only band', () => {
+    const result = buildEditorPrompt({ ...baseParams, revisionRound: 3 });
+    expect(result).toContain('revision round 3');
+    expect(result).toContain('convergence pressure');
+    expect(result).toContain('Drop MINOR findings entirely');
+    expect(result).toContain('Report only **CRITICAL** and **MAJOR** findings');
+    expect(result).not.toContain('Your job at this stage is **coverage**');
+    expect(result).not.toContain('Report only CRITICAL findings');
+    expect(result).toContain('Verdict threshold for this round (round 3-4)');
+  });
+
+  it('round 4 still in major-only band', () => {
+    const result = buildEditorPrompt({ ...baseParams, revisionRound: 4 });
+    expect(result).toContain('revision round 4');
+    expect(result).toContain('Drop MINOR findings entirely');
+    expect(result).not.toContain('Report only CRITICAL findings');
+  });
+
+  it('round 5 enters critical-only band', () => {
+    const result = buildEditorPrompt({ ...baseParams, revisionRound: 5 });
+    expect(result).toContain('revision round 5');
+    expect(result).toContain('the editorial bar to keep iterating must be high');
+    expect(result).toContain('**Report only CRITICAL findings**');
+    expect(result).toContain('Do not report MAJOR or MINOR findings at this round');
+    expect(result).toContain('Verdict threshold for this round (round 5+)');
+    expect(result).toContain('REQUEST_CHANGES only if at least one CRITICAL finding remains');
+  });
+
+  it('round 7 still in critical-only band', () => {
+    const result = buildEditorPrompt({ ...baseParams, revisionRound: 7 });
+    expect(result).toContain('revision round 7');
+    expect(result).toContain('**Report only CRITICAL findings**');
+    expect(result).not.toContain('Drop MINOR findings entirely');
+  });
+
+  it('round number is shown in the PR comment template heading', () => {
+    const result = buildEditorPrompt({ ...baseParams, revisionRound: 4 });
+    expect(result).toContain('## Editorial Review — Round 4');
+  });
+
+  it('round 0 PR comment template omits the round suffix', () => {
+    const result = buildEditorPrompt({ ...baseParams, revisionRound: 0 });
+    expect(result).toContain('## Editorial Review');
+    expect(result).not.toContain('## Editorial Review — Round');
+  });
+
+  it('round-aware severity threshold appears in the criteria-collection instructions', () => {
+    const r2 = buildEditorPrompt({ ...baseParams, revisionRound: 2 });
+    expect(r2).toContain('Do not filter at this stage — surface everything.');
+
+    const r3 = buildEditorPrompt({ ...baseParams, revisionRound: 3 });
+    expect(r3).toContain('Skip MINOR findings entirely');
+
+    const r5 = buildEditorPrompt({ ...baseParams, revisionRound: 5 });
+    expect(r5).toContain('Skip MAJOR and MINOR findings entirely; record only CRITICAL.');
+  });
+
+  it('round-aware behavior applies in non-fiction mode too', () => {
+    const r5 = buildEditorPrompt({ ...baseParams, revisionRound: 5, projectType: ProjectType.NON_FICTION });
+    expect(r5).toContain('**Report only CRITICAL findings**');
+    expect(r5).toContain('Sourcing Discipline');
+    expect(r5).toContain('REQUEST_CHANGES only if at least one CRITICAL finding remains');
+  });
+
+  it('round-aware behavior applies in fiction mode too', () => {
+    const r4 = buildEditorPrompt({ ...baseParams, revisionRound: 4, projectType: ProjectType.NOVEL });
+    expect(r4).toContain('Drop MINOR findings entirely');
+    expect(r4).toContain('Character Voice');
+  });
+
+  it('preserves shared scaffolding across all rounds', () => {
+    for (const round of [0, 2, 3, 4, 5, 8]) {
+      const result = buildEditorPrompt({ ...baseParams, revisionRound: round });
+      expect(result).toContain('Guard Rails');
+      expect(result).toContain('manuscript/chapter-01.md');
+      expect(result).toContain('gh pr review 42');
+      expect(result).toContain('VERDICT: APPROVE');
+      expect(result).toContain('VERDICT: REQUEST_CHANGES');
+      expect(result).toContain('SELF-OWNED PR FALLBACK');
+    }
+  });
+});

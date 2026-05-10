@@ -84,6 +84,7 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
     prNumber,
     projectType: project.config.projectType,
     seriesBookNumber: project.config.series?.bookNumber,
+    revisionRound: node.revisionRound,
   });
 
   const runId = ulid();
