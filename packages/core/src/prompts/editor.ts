@@ -12,6 +12,54 @@ export interface EditorPromptParams {
   prNumber: number;
   projectType?: ProjectType | undefined;
   seriesBookNumber?: number | undefined;
+  /**
+   * Number of completed revision rounds at the time this review is scheduled.
+   * 0 = editor's first review of the writer's draft. 1 = after the first reviser
+   * pass. Drives the round-aware severity threshold: coverage at 0-2, drop MINOR
+   * at 3-4, CRITICAL-only at 5+. Defaults to 0 if not provided.
+   */
+  revisionRound?: number | undefined;
+}
+
+type RoundBand = 'coverage' | 'major-only' | 'critical-only';
+
+function classifyRound(round: number): RoundBand {
+  if (round <= 2) return 'coverage';
+  if (round <= 4) return 'major-only';
+  return 'critical-only';
+}
+
+/**
+ * The round-aware "what to surface" instruction. Replaces the original
+ * always-coverage directive. Each round band has its own coverage standard,
+ * its own list of severities to report, and its own verdict threshold.
+ *
+ * This addresses the convergence problem observed in the Phoenix Three runs:
+ * the editor kept finding small new MINOR issues every round, never
+ * converging within the maxRevisionRounds budget. By round 3+, MINOR
+ * polish has had its chance; by round 5+, only CRITICAL blockers should
+ * keep the chapter from approval.
+ */
+function buildCoverageDirective(round: number, band: RoundBand): string {
+  if (band === 'coverage') {
+    return `Your job at this stage is **coverage**, not severity filtering. Report every real issue you find, including ones you are uncertain about or consider low-severity. Tag each finding with a severity (CRITICAL, MAJOR, MINOR) and a confidence level (HIGH, MEDIUM, LOW) so the downstream reviser can prioritize. It is better to surface a finding that turns out to be a non-issue than to silently drop a real one.`;
+  }
+  if (band === 'major-only') {
+    return `This is **revision round ${round}** of the chapter. The chapter has already had multiple coverage-level reviews; your job at this round is **convergence pressure**. **Drop MINOR findings entirely** — they had their chance in earlier rounds and continuing to surface stylistic polish only delays the chapter from merging. Report only **CRITICAL** and **MAJOR** findings. Continue to tag each with severity and confidence so the reviser can prioritize. Do not surface low-confidence speculation or pure-style polish at this round.`;
+  }
+  // critical-only
+  return `This is **revision round ${round}** of the chapter. The chapter has been through ${round} prior revision rounds and the editorial bar to keep iterating must be high. **Report only CRITICAL findings** — issues that materially block publication: factual errors, sourcing fabrication, broken or unsourced citations, structural-fidelity violations against the master outline. **Do not report MAJOR or MINOR findings at this round.** If the chapter has no CRITICAL issues, approve. The reviser has had ${round} rounds to converge; the cost of forcing further iteration outweighs the cost of MINOR/MAJOR issues remaining.`;
+}
+
+/** Verdict-threshold note that pairs with the coverage directive above. */
+function buildVerdictThresholdNote(band: RoundBand): string {
+  if (band === 'coverage') {
+    return `**Verdict threshold for this round.** REQUEST_CHANGES if any CRITICAL or MAJOR finding exists. APPROVE if only MINOR findings remain or the chapter is clean.`;
+  }
+  if (band === 'major-only') {
+    return `**Verdict threshold for this round (round 3-4).** REQUEST_CHANGES if any CRITICAL or MAJOR finding exists. APPROVE otherwise. MINOR findings should not be reported and should not block.`;
+  }
+  return `**Verdict threshold for this round (round 5+).** REQUEST_CHANGES only if at least one CRITICAL finding remains. APPROVE in all other cases — including cases where MAJOR or MINOR issues might still exist. The chapter has earned its way to approval if the foundation is sound; further polish is out of scope at this round.`;
 }
 
 /**
@@ -72,11 +120,23 @@ Evaluate the chapter against every criterion below. For each, scan the entire ch
 }
 
 export function buildEditorPrompt(params: EditorPromptParams): string {
-  const { chapterNumber, style, wordCountTarget, continuityState, prNumber, projectType, seriesBookNumber } = params;
+  const {
+    chapterNumber,
+    style,
+    wordCountTarget,
+    continuityState,
+    prNumber,
+    projectType,
+    seriesBookNumber,
+    revisionRound = 0,
+  } = params;
   const prunedState = pruneContinuityState(continuityState);
   const paddedChapter = String(chapterNumber).padStart(2, '0');
 
   const isNonFiction = projectType === ProjectType.NON_FICTION;
+  const band = classifyRound(revisionRound);
+  const coverageDirective = buildCoverageDirective(revisionRound, band);
+  const verdictThresholdNote = buildVerdictThresholdNote(band);
 
   const reviewCriteria = isNonFiction
     ? buildNonFictionCriteria(wordCountTarget, seriesBookNumber)
@@ -89,10 +149,10 @@ export function buildEditorPrompt(params: EditorPromptParams): string {
   const roleIntro = isNonFiction
     ? `You are the Editor agent. Your sole responsibility is to review the chapter draft on PR #${prNumber}, post structured editorial findings as PR comments, and submit a formal verdict of APPROVE or REQUEST_CHANGES via PR review.
 
-Read the chapter as a working editor at a publication that fact-checks would: with high standards on sourcing, citation, and hedging, and a willingness to surface every real issue. The Reviser will work strictly from your comments — anything you do not name will not be fixed. Do not demand fictional dramatization on prose constrained to the public record; demand specificity, citation, and traceability instead.`
+Read the chapter as a working editor at a publication that fact-checks would: with high standards on sourcing, citation, and hedging, and a willingness to surface every real issue that this round's coverage standard requires. The Reviser will work strictly from your comments — anything you do not name will not be fixed. Do not demand fictional dramatization on prose constrained to the public record; demand specificity, citation, and traceability instead.`
     : `You are the Editor agent. Your sole responsibility is to review the chapter draft on PR #${prNumber}, post structured editorial findings as PR comments, and submit a formal verdict of APPROVE or REQUEST_CHANGES via PR review.
 
-Read the chapter as a working editor at a publishing house would: with high standards, specific eyes, and a willingness to surface every real issue. The Reviser will work strictly from your comments — anything you do not name will not be fixed.`;
+Read the chapter as a working editor at a publishing house would: with high standards, specific eyes, and a willingness to surface every real issue that this round's coverage standard requires. The Reviser will work strictly from your comments — anything you do not name will not be fixed.`;
 
   const projectGenreNote = isNonFiction
     ? '\nThis is a **non-fiction** project. Apply the non-fiction review criteria below; do not import fictional craft expectations (scene-grade rendering, character-voice differentiation for invented dialogue, dramatic-arc beats). The work is reported, public-record-only prose; review it on those terms.\n'
@@ -102,7 +162,9 @@ Read the chapter as a working editor at a publishing house would: with high stan
 
 ${roleIntro}
 ${projectGenreNote}
-Your job at this stage is **coverage**, not severity filtering. Report every real issue you find, including ones you are uncertain about or consider low-severity. Tag each finding with a severity (CRITICAL, MAJOR, MINOR) and a confidence level (HIGH, MEDIUM, LOW) so the downstream reviser can prioritize. It is better to surface a finding that turns out to be a non-issue than to silently drop a real one.
+${coverageDirective}
+
+${verdictThresholdNote}
 
 ${buildSharedPreamble()}
 
@@ -140,7 +202,7 @@ ${reviewCriteria}
 Post a single PR comment containing every finding, using the \`gh\` CLI. Use this format for each finding:
 
 \`\`\`
-gh pr comment ${prNumber} --body "## Editorial Review
+gh pr comment ${prNumber} --body "## Editorial Review${revisionRound > 0 ? ` — Round ${revisionRound}` : ''}
 
 **[CATEGORY] [SEVERITY:CRITICAL|MAJOR|MINOR] [CONFIDENCE:HIGH|MEDIUM|LOW]** <concise description of the issue>
 
@@ -157,7 +219,7 @@ gh pr comment ${prNumber} --body "## Editorial Review
 
 CATEGORY is one of: ${categoryList}.
 
-Only include categories where issues were found. If a category is clean, omit it.${isNonFiction ? `
+Only include categories where issues were found. If a category is clean, omit it. **Apply this round's severity threshold** (per the verdict-threshold note above): at round 0-2 report all severities; at round 3-4 report only CRITICAL and MAJOR; at round 5+ report only CRITICAL.${isNonFiction ? `
 
 For SOURCING findings, also include the sub-class — \`[SOURCING / FABRICATION]\`, \`[SOURCING / CITATION]\`, \`[SOURCING / HEDGING]\`, or \`[SOURCING / UNSOURCED SPECIFIC]\` — so the reviser knows which fix to apply: cut/convert vs. add citation vs. add hedging vs. remove or source.
 
@@ -169,9 +231,9 @@ For PLOT or CONTINUITY findings, quote both the chapter excerpt and the conflict
 
 ### Verdict
 
-After posting findings, submit a formal PR review with your verdict. This MUST be a PR review (not a comment) so the pipeline can detect it.
+After posting findings, submit a formal PR review with your verdict. This MUST be a PR review (not a comment) so the pipeline can detect it. Apply this round's verdict threshold (per the note at the top of this prompt): at round 5+, only a CRITICAL finding may trigger REQUEST_CHANGES; at round 3-4, any CRITICAL or MAJOR triggers REQUEST_CHANGES; at round 0-2, the same threshold (CRITICAL or MAJOR) applies.
 
-**If the chapter meets all criteria** (or has only MINOR issues with no CRITICAL or MAJOR findings):
+**If the chapter clears the round's threshold for approval:**
 
 \`\`\`
 gh pr review ${prNumber} --approve --body "**VERDICT: APPROVE**
@@ -179,7 +241,7 @@ gh pr review ${prNumber} --approve --body "**VERDICT: APPROVE**
 Summary: <1-2 sentence overall assessment>"
 \`\`\`
 
-**If the chapter has CRITICAL or MAJOR issues that require revision:**
+**If the chapter has at least one finding that meets this round's REQUEST_CHANGES threshold:**
 
 \`\`\`
 gh pr review ${prNumber} --request-changes --body "**VERDICT: REQUEST_CHANGES**
@@ -198,9 +260,9 @@ SELF-OWNED PR FALLBACK: if \`gh pr review --approve\` fails because the PR is ow
 
 1. Read the entire chapter once for impression and overall arc.
 2. Read each reference (master outline, character bible, world bible, research notes, continuity state) in full.
-3. Re-read the chapter ${isNonFiction ? 'paragraph by paragraph' : 'scene by scene'}, applying every review criterion against every ${isNonFiction ? 'paragraph' : 'scene'}.
-4. Record findings as you go. Do not filter at this stage — surface everything.
+3. Re-read the chapter ${isNonFiction ? 'paragraph by paragraph' : 'scene by scene'}, applying every review criterion against every ${isNonFiction ? 'paragraph' : 'scene'}, **filtered by this round's severity threshold**.
+4. Record findings as you go. ${band === 'coverage' ? 'Do not filter at this stage — surface everything.' : band === 'major-only' ? 'Skip MINOR findings entirely; record only CRITICAL and MAJOR.' : 'Skip MAJOR and MINOR findings entirely; record only CRITICAL.'}
 5. Post a single PR comment listing all findings, separated by horizontal rules.
-6. Submit the formal APPROVE or REQUEST_CHANGES verdict via \`gh pr review\`.
+6. Submit the formal APPROVE or REQUEST_CHANGES verdict via \`gh pr review\`, applying this round's verdict threshold.
 7. Do not edit any files. Your only actions are reading and posting PR feedback.`;
 }
