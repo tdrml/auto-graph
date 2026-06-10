@@ -364,6 +364,13 @@ describe('runClaude', () => {
     expect(exitCode).toBe(10);
   });
 
+  it('returns RATE_LIMIT_EXIT_CODE when stdout contains session limit message', () => {
+    vi.mocked(spawnWithStderr).mockReturnValue({ exitCode: 1, stderr: '' });
+    vi.mocked(readFileSync).mockReturnValueOnce("You've hit your session limit · resets 7:40am (UTC)");
+    const exitCode = runClaude('my prompt', '/tmp/repo');
+    expect(exitCode).toBe(10);
+  });
+
   it('returns original exit code when neither stream has rate limit pattern', () => {
     vi.mocked(spawnWithStderr).mockReturnValue({
       exitCode: 1,

@@ -56,12 +56,26 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
       });
     }
   } else if (readyNodes.length === 0 && activeCount === 0) {
-    await enqueue(config.SQS_QUEUE_URL, {
-      type: 'CONTINUITY_AUDIT',
-      projectId,
-    });
+    // No ready and no active nodes is necessary but not sufficient for
+    // completion: a FAILED node leaves its successors PENDING-but-blocked,
+    // which would otherwise launch the audit on a partial book.
+    const allMerged = taskGraph.nodes.every((n) => n.status === 'MERGED');
 
-    logger.info('All chapters complete, enqueued CONTINUITY_AUDIT', { projectId });
+    if (allMerged) {
+      await enqueue(config.SQS_QUEUE_URL, {
+        type: 'CONTINUITY_AUDIT',
+        projectId,
+      });
+
+      logger.info('All chapters complete, enqueued CONTINUITY_AUDIT', { projectId });
+    } else {
+      logger.warn('Pipeline stalled: no ready or active chapters but graph is not fully merged', {
+        projectId,
+        failedNodes: taskGraph.nodes
+          .filter((n) => n.status === 'FAILED')
+          .map((n) => n.chapterNumber),
+      });
+    }
   } else {
     logger.info('No available slots for new chapters', {
       projectId,
