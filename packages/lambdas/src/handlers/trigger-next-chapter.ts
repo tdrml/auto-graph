@@ -56,12 +56,24 @@ export async function handle(workItem: WorkItem, context: HandlerContext): Promi
       });
     }
   } else if (readyNodes.length === 0 && activeCount === 0) {
-    await enqueue(config.SQS_QUEUE_URL, {
-      type: 'CONTINUITY_AUDIT',
-      projectId,
-    });
+    const unmerged = taskGraph.nodes.filter((n) => n.status !== 'MERGED');
+    if (unmerged.length === 0) {
+      await enqueue(config.SQS_QUEUE_URL, {
+        type: 'CONTINUITY_AUDIT',
+        projectId,
+      });
 
-    logger.info('All chapters complete, enqueued CONTINUITY_AUDIT', { projectId });
+      logger.info('All chapters complete, enqueued CONTINUITY_AUDIT', { projectId });
+    } else {
+      // A FAILED node with no active or ready siblings means the graph is
+      // blocked awaiting retry/recovery, not complete — declaring completion
+      // here would trigger the audit and final review on a partial book.
+      logger.warn('Graph idle but not fully merged, skipping CONTINUITY_AUDIT', {
+        projectId,
+        unmergedCount: unmerged.length,
+        failedCount: unmerged.filter((n) => n.status === 'FAILED').length,
+      });
+    }
   } else {
     logger.info('No available slots for new chapters', {
       projectId,
