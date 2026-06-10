@@ -104,7 +104,7 @@ export interface AgentRunItem {
 // TaskOutputs table
 // ---------------------------------------------------------------------------
 
-export type OutputType = 'input' | 'output' | 'system-prompt';
+export type OutputType = 'input' | 'output' | 'system-prompt' | 'rate-limit-reset';
 
 export interface TaskOutputItem {
   runId: string;
