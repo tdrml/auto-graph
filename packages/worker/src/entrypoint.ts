@@ -136,6 +136,39 @@ const RATE_LIMIT_PATTERNS = [
 export const RATE_LIMIT_EXIT_CODE = 10;
 
 /**
+ * Parses the reset time the Claude CLI prints alongside limit errors, e.g.
+ * "You've hit your session limit · resets 12:40pm (UTC)" or
+ * "You're out of extra usage · resets 3am (UTC)". Returns the next UTC
+ * occurrence of that wall-clock time as an ISO-8601 string, or undefined
+ * when no reset time is present.
+ */
+export function parseResetTime(output: string, now: Date = new Date()): string | undefined {
+  const match = /resets\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\s*\(UTC\)/i.exec(output);
+  if (!match) return undefined;
+
+  let hours = Number(match[1]);
+  const minutes = match[2] ? Number(match[2]) : 0;
+  const meridiem = match[3]!.toLowerCase();
+
+  if (hours < 1 || hours > 12 || minutes > 59) return undefined;
+  if (meridiem === 'pm' && hours !== 12) hours += 12;
+  if (meridiem === 'am' && hours === 12) hours = 0;
+
+  const reset = new Date(now);
+  reset.setUTCHours(hours, minutes, 0, 0);
+  if (reset <= now) {
+    reset.setUTCDate(reset.getUTCDate() + 1);
+  }
+  return reset.toISOString();
+}
+
+export interface RunClaudeResult {
+  exitCode: number;
+  /** Set when a rate/usage limit was detected and the output named a reset time. */
+  rateLimitResetAt?: string;
+}
+
+/**
  * Resolves the Claude model for this worker. Tries SSM first
  * (`/auto-graph/worker-model/{workerType}`, tunable at runtime without
  * redeploy), then `CLAUDE_MODEL` env var, then falls back to the bare `opus`
@@ -157,7 +190,7 @@ export async function resolveClaudeModel(workerType: string): Promise<string> {
   return process.env['CLAUDE_MODEL'] ?? 'opus';
 }
 
-export function runClaude(systemPrompt: string, cwd: string, model?: string): number {
+export function runClaude(systemPrompt: string, cwd: string, model?: string): RunClaudeResult {
   // Write the prompt to a temp file and pipe it via stdin to avoid E2BIG
   // when the prompt + environment variables exceed the OS argument-list
   // limit (~128 KB stack-size dependent).
@@ -183,10 +216,41 @@ export function runClaude(systemPrompt: string, cwd: string, model?: string): nu
   const combined = `${stderr}\n${stdout}`;
   if (exitCode !== 0 && RATE_LIMIT_PATTERNS.some((p) => p.test(combined))) {
     console.error('[entrypoint] Detected rate/usage limit in Claude CLI output');
-    return RATE_LIMIT_EXIT_CODE;
+    const rateLimitResetAt = parseResetTime(combined);
+    return rateLimitResetAt
+      ? { exitCode: RATE_LIMIT_EXIT_CODE, rateLimitResetAt }
+      : { exitCode: RATE_LIMIT_EXIT_CODE };
   }
 
-  return exitCode;
+  return { exitCode };
+}
+
+/**
+ * Best-effort persistence of the CLI-reported reset time so the reconcile
+ * handler can size the circuit-breaker backoff to the actual reset instead
+ * of guessing exponentially. Failures are logged and swallowed — the
+ * rate-limit exit code alone still drives the breaker.
+ */
+export async function saveResetHint(env: WorkerEnv, resetAt: string): Promise<void> {
+  if (!env.RUN_ID || !env.AWS_REGION || !env.DYNAMODB_TABLE_PREFIX) return;
+  try {
+    const { createDynamoClient, TaskOutputService } = await import('@auto-graph/core');
+    const client = createDynamoClient(env.AWS_REGION);
+    const service = new TaskOutputService(client, env.DYNAMODB_TABLE_PREFIX);
+    await service.save({
+      runId: env.RUN_ID,
+      outputType: 'rate-limit-reset',
+      projectId: env.PROJECT_ID,
+      content: resetAt,
+      contentLength: resetAt.length,
+      createdAt: new Date().toISOString(),
+    });
+    console.log(`[entrypoint] Saved rate-limit reset hint: ${resetAt}`);
+  } catch (err) {
+    console.warn(
+      `[entrypoint] Failed to save rate-limit reset hint: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
 }
 
 export async function main(): Promise<void> {
@@ -211,8 +275,13 @@ export async function main(): Promise<void> {
   } else {
     const model = await resolveClaudeModel(env.WORKER_TYPE);
     console.log(`[entrypoint] Launching Claude CLI (model=${model}, cwd=${repoDir})`);
-    exitCode = runClaude(systemPrompt, repoDir, model);
+    const result = runClaude(systemPrompt, repoDir, model);
+    exitCode = result.exitCode;
     console.log(`[entrypoint] Claude CLI exited with code ${exitCode}`);
+
+    if (result.exitCode === RATE_LIMIT_EXIT_CODE && result.rateLimitResetAt) {
+      await saveResetHint(env, result.rateLimitResetAt);
+    }
   }
 
   if (exitCode === 0) {

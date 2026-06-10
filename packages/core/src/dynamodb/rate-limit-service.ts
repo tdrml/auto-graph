@@ -11,6 +11,9 @@ export const RATE_LIMIT_EXIT_CODE = 10;
 
 const MAX_CONSECUTIVE_FAILURES = 7;
 
+/** Buffer added to a CLI-reported reset time before retrying. */
+const RESET_HINT_BUFFER_MS = 2 * 60_000;
+
 export interface RateLimitBackoff {
   /** ISO-8601 timestamp — safe to retry after this time. */
   backoffUntil: string;
@@ -75,9 +78,13 @@ export class RateLimitService {
    * Uses a conditional write to handle concurrent workers tripping the
    * breaker simultaneously — only one succeeds; others re-read.
    *
-   * Backoff schedule: 1 h × 2^(n-1), capped at 24 h.
+   * Backoff schedule: 1 h × 2^(n-1), capped at 24 h. When the Claude CLI
+   * reported its own reset time ("resets 12:40pm (UTC)"), pass it as
+   * `resetAt` — the breaker then waits until that time plus a small buffer
+   * instead of guessing exponentially. The hint is ignored when it is in
+   * the past or more than 24 h out (clock skew / parse error guard).
    */
-  async tripBreaker(now: string): Promise<TripResult> {
+  async tripBreaker(now: string, resetAt?: string): Promise<TripResult> {
     const current = await this.getBackoff();
     const currentFailures = current?.consecutiveFailures ?? 0;
     const newFailures = currentFailures + 1;
@@ -92,7 +99,17 @@ export class RateLimitService {
     }
 
     const backoffHours = Math.min(Math.pow(2, newFailures - 1), 24);
-    const backoffUntil = new Date(Date.now() + backoffHours * 3_600_000).toISOString();
+    let backoffUntil = new Date(Date.now() + backoffHours * 3_600_000).toISOString();
+
+    if (resetAt) {
+      const hintMs = Date.parse(resetAt);
+      if (!Number.isNaN(hintMs)) {
+        const hintedUntil = hintMs + RESET_HINT_BUFFER_MS;
+        if (hintedUntil > Date.now() && hintedUntil <= Date.now() + 24 * 3_600_000) {
+          backoffUntil = new Date(hintedUntil).toISOString();
+        }
+      }
+    }
 
     try {
       if (current) {

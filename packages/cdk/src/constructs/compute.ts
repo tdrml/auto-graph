@@ -81,8 +81,9 @@ export class ComputeCluster extends Construct {
       githubTokenSecret.grantRead(taskDef.taskRole);
       claudeOAuthTokenSecret.grantRead(taskDef.taskRole);
 
-      // Grant read access to task outputs table (worker fetches system prompt from DynamoDB)
-      taskOutputsTable.grantReadData(taskDef.taskRole);
+      // Grant read/write access to task outputs table (worker fetches system
+      // prompt from DynamoDB and saves the rate-limit reset hint on limit hits)
+      taskOutputsTable.grantReadWriteData(taskDef.taskRole);
 
       // Grant read access to this worker's model-selection SSM parameter.
       // Value is managed out-of-band via `aws ssm put-parameter` so operators

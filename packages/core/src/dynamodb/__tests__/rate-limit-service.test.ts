@@ -220,6 +220,60 @@ describe('RateLimitService.tripBreaker', () => {
     expect(backoffTime).toBe(expectedTime);
   });
 
+  it('uses the reset-time hint plus buffer instead of exponential backoff', async () => {
+    const now = new Date('2026-06-10T09:17:53.000Z');
+    vi.setSystemTime(now);
+
+    ddbMock.on(GetCommand).resolves({ Item: undefined });
+    ddbMock.on(PutCommand).resolves({});
+
+    const svc = new RateLimitService(client, prefix);
+    const result = await svc.tripBreaker(now.toISOString(), '2026-06-10T12:40:00.000Z');
+
+    // reset hint + 2 min buffer, not now + 1h
+    expect(result.backoffUntil).toBe('2026-06-10T12:42:00.000Z');
+  });
+
+  it('ignores a reset-time hint in the past', async () => {
+    const now = new Date('2026-06-10T09:17:53.000Z');
+    vi.setSystemTime(now);
+
+    ddbMock.on(GetCommand).resolves({ Item: undefined });
+    ddbMock.on(PutCommand).resolves({});
+
+    const svc = new RateLimitService(client, prefix);
+    const result = await svc.tripBreaker(now.toISOString(), '2026-06-10T08:00:00.000Z');
+
+    // falls back to exponential: 1h for first failure
+    expect(new Date(result.backoffUntil).getTime()).toBe(now.getTime() + 3_600_000);
+  });
+
+  it('ignores a reset-time hint more than 24h out', async () => {
+    const now = new Date('2026-06-10T09:00:00.000Z');
+    vi.setSystemTime(now);
+
+    ddbMock.on(GetCommand).resolves({ Item: undefined });
+    ddbMock.on(PutCommand).resolves({});
+
+    const svc = new RateLimitService(client, prefix);
+    const result = await svc.tripBreaker(now.toISOString(), '2026-06-12T09:00:00.000Z');
+
+    expect(new Date(result.backoffUntil).getTime()).toBe(now.getTime() + 3_600_000);
+  });
+
+  it('ignores an unparseable reset-time hint', async () => {
+    const now = new Date('2026-06-10T09:00:00.000Z');
+    vi.setSystemTime(now);
+
+    ddbMock.on(GetCommand).resolves({ Item: undefined });
+    ddbMock.on(PutCommand).resolves({});
+
+    const svc = new RateLimitService(client, prefix);
+    const result = await svc.tripBreaker(now.toISOString(), 'not-a-date');
+
+    expect(new Date(result.backoffUntil).getTime()).toBe(now.getTime() + 3_600_000);
+  });
+
   it('returns exhausted when max failures exceeded', async () => {
     ddbMock.on(GetCommand).resolves({
       Item: {

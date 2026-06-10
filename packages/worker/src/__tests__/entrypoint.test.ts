@@ -93,6 +93,7 @@ import {
   resolveSystemPrompt,
   resolveClaudeModel,
   runClaude,
+  parseResetTime,
 } from '../entrypoint.js';
 
 const baseEnv: Record<string, string> = {
@@ -324,7 +325,7 @@ describe('decodeSystemPrompt', () => {
 describe('runClaude', () => {
   it('writes prompt to file and pipes to claude via stdin with tee', () => {
     vi.mocked(spawnWithStderr).mockReturnValue({ exitCode: 0, stderr: '' });
-    const exitCode = runClaude('my prompt', '/tmp/repo');
+    const { exitCode } = runClaude('my prompt', '/tmp/repo');
     expect(vi.mocked(writeFileSync)).toHaveBeenCalledWith(
       '/tmp/repo/.claude-prompt.txt',
       'my prompt',
@@ -344,7 +345,7 @@ describe('runClaude', () => {
 
   it('returns the exit code from claude', () => {
     vi.mocked(spawnWithStderr).mockReturnValue({ exitCode: 1, stderr: '' });
-    const exitCode = runClaude('my prompt', '/tmp/repo');
+    const { exitCode } = runClaude('my prompt', '/tmp/repo');
     expect(exitCode).toBe(1);
   });
 
@@ -353,22 +354,33 @@ describe('runClaude', () => {
       exitCode: 1,
       stderr: 'Error: rate limit exceeded for this account',
     });
-    const exitCode = runClaude('my prompt', '/tmp/repo');
+    const { exitCode } = runClaude('my prompt', '/tmp/repo');
     expect(exitCode).toBe(10);
   });
 
-  it('returns RATE_LIMIT_EXIT_CODE when stdout contains usage limit message', () => {
+  it('returns RATE_LIMIT_EXIT_CODE and reset time when stdout contains usage limit message', () => {
     vi.mocked(spawnWithStderr).mockReturnValue({ exitCode: 1, stderr: '' });
     vi.mocked(readFileSync).mockReturnValueOnce("You're out of extra usage · resets 3am (UTC)");
-    const exitCode = runClaude('my prompt', '/tmp/repo');
+    const { exitCode, rateLimitResetAt } = runClaude('my prompt', '/tmp/repo');
     expect(exitCode).toBe(10);
+    expect(rateLimitResetAt).toMatch(/T03:00:00/);
   });
 
-  it('returns RATE_LIMIT_EXIT_CODE when stdout contains session limit message', () => {
+  it('returns RATE_LIMIT_EXIT_CODE and reset time when stdout contains session limit message', () => {
     vi.mocked(spawnWithStderr).mockReturnValue({ exitCode: 1, stderr: '' });
     vi.mocked(readFileSync).mockReturnValueOnce("You've hit your session limit · resets 7:40am (UTC)");
-    const exitCode = runClaude('my prompt', '/tmp/repo');
+    const { exitCode, rateLimitResetAt } = runClaude('my prompt', '/tmp/repo');
     expect(exitCode).toBe(10);
+    expect(rateLimitResetAt).toMatch(/T07:40:00/);
+  });
+
+  it('omits reset time when the limit message has none', () => {
+    vi.mocked(spawnWithStderr).mockReturnValue({
+      exitCode: 1,
+      stderr: 'Error: rate limit exceeded for this account',
+    });
+    const { rateLimitResetAt } = runClaude('my prompt', '/tmp/repo');
+    expect(rateLimitResetAt).toBeUndefined();
   });
 
   it('returns original exit code when neither stream has rate limit pattern', () => {
@@ -376,7 +388,7 @@ describe('runClaude', () => {
       exitCode: 1,
       stderr: 'Error: some unrelated failure',
     });
-    const exitCode = runClaude('my prompt', '/tmp/repo');
+    const { exitCode } = runClaude('my prompt', '/tmp/repo');
     expect(exitCode).toBe(1);
   });
 
@@ -399,6 +411,43 @@ describe('runClaude', () => {
       ['-c', expect.stringContaining('--model claude-opus-4-7')],
       expect.anything(),
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// parseResetTime
+// ---------------------------------------------------------------------------
+
+describe('parseResetTime', () => {
+  const noon = new Date('2026-06-10T12:00:00.000Z');
+
+  it('parses an am time with minutes later the same day', () => {
+    const out = parseResetTime('hit your session limit · resets 7:40am (UTC)', new Date('2026-06-10T03:00:00Z'));
+    expect(out).toBe('2026-06-10T07:40:00.000Z');
+  });
+
+  it('parses a pm time with minutes', () => {
+    expect(parseResetTime('resets 12:40pm (UTC)', noon)).toBe('2026-06-10T12:40:00.000Z');
+  });
+
+  it('parses an hour-only time', () => {
+    expect(parseResetTime("You're out of extra usage · resets 3pm (UTC)", noon)).toBe('2026-06-10T15:00:00.000Z');
+  });
+
+  it('rolls to the next day when the time already passed', () => {
+    expect(parseResetTime('resets 3am (UTC)', noon)).toBe('2026-06-11T03:00:00.000Z');
+  });
+
+  it('handles 12am as midnight', () => {
+    expect(parseResetTime('resets 12am (UTC)', noon)).toBe('2026-06-11T00:00:00.000Z');
+  });
+
+  it('returns undefined when no reset time is present', () => {
+    expect(parseResetTime('Error: rate limit exceeded', noon)).toBeUndefined();
+  });
+
+  it('returns undefined for out-of-range times', () => {
+    expect(parseResetTime('resets 13:00pm (UTC)', noon)).toBeUndefined();
   });
 });
 

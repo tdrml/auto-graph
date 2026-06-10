@@ -8,6 +8,7 @@ import {
   AgentRunService,
   RepoLockService,
   RateLimitService,
+  TaskOutputService,
   RATE_LIMIT_EXIT_CODE,
   createGitHubClient,
   enqueue,
@@ -299,7 +300,28 @@ async function runReconcile(
     // trigger-next-chapter won't try to restart it and the recovery Lambda
     // knows which nodes to re-enqueue.
 
-    const trip = await rateLimitService.tripBreaker(now);
+    // The worker saves the CLI-reported reset time ("resets 12:40pm (UTC)")
+    // as a task output; when present, the breaker waits until then instead
+    // of backing off exponentially.
+    let resetHint: string | undefined;
+    try {
+      const taskOutputService = new TaskOutputService(dynamoClient, config.DYNAMODB_TABLE_PREFIX);
+      const outputs = await taskOutputService.getByRun(runId);
+      resetHint = outputs.find((o) => o.outputType === 'rate-limit-reset')?.content;
+    } catch (err) {
+      logger.warn('Failed to read rate-limit reset hint, using exponential backoff', {
+        runId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    const trip = await rateLimitService.tripBreaker(now, resetHint);
+    if (resetHint) {
+      logger.info('Rate-limit backoff sized from CLI-reported reset time', {
+        resetHint,
+        backoffUntil: trip.backoffUntil,
+      });
+    }
 
     if (trip.exhausted) {
       // Max retries exceeded — fall through to normal failure path below
