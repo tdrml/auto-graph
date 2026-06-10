@@ -291,6 +291,27 @@ describe('TRIGGER_NEXT_CHAPTER — happy path', () => {
     }
   });
 
+  it('does not enqueue CONTINUITY_AUDIT when a FAILED node blocks the remaining chapters', async () => {
+    // Chapter 2 failed permanently; chapter 3+ are PENDING but blocked on it,
+    // so nothing is ready and nothing is active — yet the book is NOT done.
+    const failedBlockedGraph = {
+      ...allPendingGraph,
+      nodes: allPendingGraph.nodes.map((n, i) => ({
+        ...n,
+        status: i === 0 ? ('MERGED' as const) : i === 1 ? ('FAILED' as const) : ('PENDING' as const),
+      })),
+    };
+    mockTaskGraphServiceMethods.getLatest.mockResolvedValueOnce(failedBlockedGraph);
+    mockTaskGraphServiceMethods.getReadyNodes.mockResolvedValueOnce([]);
+
+    const workItem = { type: 'TRIGGER_NEXT_CHAPTER' as const, projectId: 'proj-123' };
+    const event = makeEvent([makeRecord(workItem)]);
+
+    await handler(event, {} as never, () => {});
+
+    expect(vi.mocked(enqueue)).not.toHaveBeenCalled();
+  });
+
   it('does not enqueue CONTINUITY_AUDIT when there are still active chapters', async () => {
     // All chapters WRITING — should NOT enqueue FINAL_REVIEW
     const allWritingGraph = {

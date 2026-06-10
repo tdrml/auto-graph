@@ -125,6 +125,7 @@ export function decodeSystemPrompt(base64Prompt: string): string {
 const RATE_LIMIT_PATTERNS = [
   /rate.?limit/i,
   /usage.?limit/i,
+  /session.?limit/i,
   /quota.?exceeded/i,
   /too many requests/i,
   /\b429\b/,
