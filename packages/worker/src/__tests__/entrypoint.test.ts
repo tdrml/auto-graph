@@ -374,6 +374,21 @@ describe('runClaude', () => {
     expect(rateLimitResetAt).toMatch(/T07:40:00/);
   });
 
+  it('returns RATE_LIMIT_EXIT_CODE and reset time when stdout contains weekly limit message', () => {
+    vi.mocked(spawnWithStderr).mockReturnValue({ exitCode: 1, stderr: '' });
+    vi.mocked(readFileSync).mockReturnValueOnce("You've hit your weekly limit · resets 9am (UTC)");
+    const { exitCode, rateLimitResetAt } = runClaude('my prompt', '/tmp/repo');
+    expect(exitCode).toBe(10);
+    expect(rateLimitResetAt).toMatch(/T09:00:00/);
+  });
+
+  it('returns RATE_LIMIT_EXIT_CODE for an unrecognized "hit your X limit" phrasing', () => {
+    vi.mocked(spawnWithStderr).mockReturnValue({ exitCode: 1, stderr: '' });
+    vi.mocked(readFileSync).mockReturnValueOnce("You've hit your organization spend limit · resets 5pm (UTC)");
+    const { exitCode } = runClaude('my prompt', '/tmp/repo');
+    expect(exitCode).toBe(10);
+  });
+
   it('omits reset time when the limit message has none', () => {
     vi.mocked(spawnWithStderr).mockReturnValue({
       exitCode: 1,
