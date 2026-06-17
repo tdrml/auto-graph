@@ -191,7 +191,44 @@ export async function resolveClaudeModel(workerType: string): Promise<string> {
   return process.env['CLAUDE_MODEL'] ?? 'opus';
 }
 
-export function runClaude(systemPrompt: string, cwd: string, model?: string): RunClaudeResult {
+/** Effort levels accepted by the Claude CLI's `--effort` flag. */
+const VALID_EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
+
+/**
+ * Resolves the reasoning effort for this worker. Tries SSM first
+ * (`/auto-graph/worker-effort/{workerType}`, tunable at runtime without
+ * redeploy), then the `CLAUDE_EFFORT` env var. Returns `undefined` when unset
+ * or invalid, in which case the CLI applies its own default (xhigh on Opus) —
+ * so omitting the flag preserves current behavior. Invalid values are ignored
+ * (warned, not fatal) to keep a typo in SSM from failing every run.
+ */
+export async function resolveClaudeEffort(workerType: string): Promise<string | undefined> {
+  const paramName = `/auto-graph/worker-effort/${workerType}`;
+  let value: string | undefined;
+  try {
+    const { SSMClient, GetParameterCommand } = await import('@aws-sdk/client-ssm');
+    const client = new SSMClient({});
+    const res = await client.send(new GetParameterCommand({ Name: paramName }));
+    value = res.Parameter?.Value?.trim();
+  } catch (err) {
+    console.warn(
+      `[entrypoint] SSM lookup failed for ${paramName}, falling back: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  value = value || process.env['CLAUDE_EFFORT'];
+  if (!value) return undefined;
+
+  const normalized = value.trim().toLowerCase();
+  if (!VALID_EFFORTS.has(normalized)) {
+    console.warn(
+      `[entrypoint] Ignoring invalid effort "${value}" (expected one of ${[...VALID_EFFORTS].join(', ')})`,
+    );
+    return undefined;
+  }
+  return normalized;
+}
+
+export function runClaude(systemPrompt: string, cwd: string, model?: string, effort?: string): RunClaudeResult {
   // Write the prompt to a temp file and pipe it via stdin to avoid E2BIG
   // when the prompt + environment variables exceed the OS argument-list
   // limit (~128 KB stack-size dependent).
@@ -199,6 +236,7 @@ export function runClaude(systemPrompt: string, cwd: string, model?: string): Ru
   writeFileSync(promptFile, systemPrompt, 'utf-8');
 
   const resolvedModel = model ?? process.env['CLAUDE_MODEL'] ?? 'opus';
+  const effortFlag = effort ? ` --effort ${effort}` : '';
   const stdoutCapture = join(tmpdir(), `ag-stdout-${Date.now()}.log`);
 
   // Use tee to stream stdout in real-time to CloudWatch while capturing a
@@ -206,7 +244,7 @@ export function runClaude(systemPrompt: string, cwd: string, model?: string): Ru
   // code despite the pipeline.
   const { exitCode, stderr } = spawnWithStderr(
     'bash',
-    ['-c', `cat "${promptFile}" | claude -p --dangerously-skip-permissions --model ${resolvedModel} | tee "${stdoutCapture}"; exit \${PIPESTATUS[1]}`],
+    ['-c', `cat "${promptFile}" | claude -p --dangerously-skip-permissions --model ${resolvedModel}${effortFlag} | tee "${stdoutCapture}"; exit \${PIPESTATUS[1]}`],
     { cwd, env: { ...process.env } },
   );
 
@@ -275,8 +313,9 @@ export async function main(): Promise<void> {
     console.log('[dry-run] Skipping Claude invocation');
   } else {
     const model = await resolveClaudeModel(env.WORKER_TYPE);
-    console.log(`[entrypoint] Launching Claude CLI (model=${model}, cwd=${repoDir})`);
-    const result = runClaude(systemPrompt, repoDir, model);
+    const effort = await resolveClaudeEffort(env.WORKER_TYPE);
+    console.log(`[entrypoint] Launching Claude CLI (model=${model}, effort=${effort ?? 'default'}, cwd=${repoDir})`);
+    const result = runClaude(systemPrompt, repoDir, model, effort);
     exitCode = result.exitCode;
     console.log(`[entrypoint] Claude CLI exited with code ${exitCode}`);
 
