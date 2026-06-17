@@ -85,16 +85,18 @@ export class ComputeCluster extends Construct {
       // prompt from DynamoDB and saves the rate-limit reset hint on limit hits)
       taskOutputsTable.grantReadWriteData(taskDef.taskRole);
 
-      // Grant read access to this worker's model-selection SSM parameter.
-      // Value is managed out-of-band via `aws ssm put-parameter` so operators
-      // can tune model per worker type (e.g. sonnet for planner, opus for
-      // writer) without a CDK redeploy.
+      // Grant read access to this worker's model- and effort-selection SSM
+      // parameters. Values are managed out-of-band via `aws ssm put-parameter`
+      // so operators can tune model (e.g. sonnet for planner, opus for writer)
+      // and reasoning effort (e.g. low for continuity-checker, xhigh for
+      // writer) per worker type without a CDK redeploy.
       const stack = Stack.of(this);
       taskDef.taskRole.addToPrincipalPolicy(
         new iam.PolicyStatement({
           actions: ['ssm:GetParameter'],
           resources: [
             `arn:aws:ssm:${stack.region}:${stack.account}:parameter/auto-graph/worker-model/${config.name}`,
+            `arn:aws:ssm:${stack.region}:${stack.account}:parameter/auto-graph/worker-effort/${config.name}`,
           ],
         }),
       );

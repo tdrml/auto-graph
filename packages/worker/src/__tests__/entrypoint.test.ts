@@ -92,6 +92,7 @@ import {
   decodeSystemPrompt,
   resolveSystemPrompt,
   resolveClaudeModel,
+  resolveClaudeEffort,
   runClaude,
   parseResetTime,
 } from '../entrypoint.js';
@@ -113,7 +114,7 @@ beforeEach(() => {
   MockTaskOutputService.mockReturnValue(mockTaskOutputServiceInstance);
 
   for (const key of Object.keys(process.env)) {
-    if (key in baseEnv || key === 'RUN_ID' || key === 'CHAPTER_NUMBER' || key === 'BRANCH_NAME' || key === 'PR_NUMBER' || key === 'DRY_RUN' || key === 'AWS_REGION' || key === 'DYNAMODB_TABLE_PREFIX' || key === 'CLAUDE_MODEL') {
+    if (key in baseEnv || key === 'RUN_ID' || key === 'CHAPTER_NUMBER' || key === 'BRANCH_NAME' || key === 'PR_NUMBER' || key === 'DRY_RUN' || key === 'AWS_REGION' || key === 'DYNAMODB_TABLE_PREFIX' || key === 'CLAUDE_MODEL' || key === 'CLAUDE_EFFORT') {
       delete process.env[key];
     }
   }
@@ -427,6 +428,23 @@ describe('runClaude', () => {
       expect.anything(),
     );
   });
+
+  it('appends the --effort flag when effort is provided', () => {
+    vi.mocked(spawnWithStderr).mockReturnValue({ exitCode: 0, stderr: '' });
+    runClaude('my prompt', '/tmp/repo', 'opus', 'high');
+    expect(vi.mocked(spawnWithStderr)).toHaveBeenCalledWith(
+      'bash',
+      ['-c', expect.stringContaining('--model opus --effort high')],
+      expect.anything(),
+    );
+  });
+
+  it('omits the --effort flag when effort is undefined', () => {
+    vi.mocked(spawnWithStderr).mockReturnValue({ exitCode: 0, stderr: '' });
+    runClaude('my prompt', '/tmp/repo', 'opus');
+    const [, args] = vi.mocked(spawnWithStderr).mock.calls[0]!;
+    expect((args as string[])[1]).not.toContain('--effort');
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -503,6 +521,51 @@ describe('resolveClaudeModel', () => {
   it('falls back to "opus" alias when SSM returns no Parameter field', async () => {
     mockSsmSend.mockResolvedValueOnce({});
     expect(await resolveClaudeModel('auditor')).toBe('opus');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// resolveClaudeEffort
+// ---------------------------------------------------------------------------
+
+describe('resolveClaudeEffort', () => {
+  it('returns the SSM parameter value when present', async () => {
+    mockSsmSend.mockResolvedValueOnce({ Parameter: { Value: 'xhigh' } });
+    const effort = await resolveClaudeEffort('writer');
+    expect(effort).toBe('xhigh');
+    expect(MockGetParameterCommand).toHaveBeenCalledWith({ Name: '/auto-graph/worker-effort/writer' });
+  });
+
+  it('trims and lowercases the SSM value', async () => {
+    mockSsmSend.mockResolvedValueOnce({ Parameter: { Value: '  HIGH\n' } });
+    expect(await resolveClaudeEffort('editor')).toBe('high');
+  });
+
+  it('ignores an invalid SSM value and returns undefined', async () => {
+    mockSsmSend.mockResolvedValueOnce({ Parameter: { Value: 'turbo' } });
+    expect(await resolveClaudeEffort('planner')).toBeUndefined();
+  });
+
+  it('falls back to CLAUDE_EFFORT env when SSM returns empty value', async () => {
+    mockSsmSend.mockResolvedValueOnce({ Parameter: { Value: '' } });
+    process.env['CLAUDE_EFFORT'] = 'medium';
+    expect(await resolveClaudeEffort('continuity-checker')).toBe('medium');
+  });
+
+  it('falls back to CLAUDE_EFFORT env when SSM throws', async () => {
+    mockSsmSend.mockRejectedValueOnce(new Error('ParameterNotFound'));
+    process.env['CLAUDE_EFFORT'] = 'low';
+    expect(await resolveClaudeEffort('continuity-checker')).toBe('low');
+  });
+
+  it('returns undefined when SSM throws and no env override', async () => {
+    mockSsmSend.mockRejectedValueOnce(new Error('AccessDenied'));
+    expect(await resolveClaudeEffort('outliner')).toBeUndefined();
+  });
+
+  it('returns undefined when neither SSM nor env is set', async () => {
+    mockSsmSend.mockResolvedValueOnce({});
+    expect(await resolveClaudeEffort('auditor')).toBeUndefined();
   });
 });
 
