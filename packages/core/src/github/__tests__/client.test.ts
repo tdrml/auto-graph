@@ -155,7 +155,7 @@ describe('GitHubClient.createScaffold', () => {
     style: { voice: 'third-person', tense: 'past' as const, pov: 'third-limited' as const },
     maxRevisionRounds: 5,
     concurrencyLimit: 3,
-    author: 'Quinn Halbrook',
+    author: 'Jordan Vale',
   };
 
   beforeEach(() => {
@@ -215,7 +215,7 @@ describe('GitHubClient.createScaffold', () => {
     const getContent = (path: string) => treeCall.tree.find((t) => t.path === path)!.content;
 
     expect(getContent('metadata.yaml')).toContain('My Great Novel');
-    expect(getContent('metadata.yaml')).toContain('Quinn Halbrook');
+    expect(getContent('metadata.yaml')).toContain('Jordan Vale');
     expect(getContent('kdp.yaml')).toContain('My Great Novel');
     expect(getContent('PUBLISHING.md')).toContain('my-book.epub');
   });

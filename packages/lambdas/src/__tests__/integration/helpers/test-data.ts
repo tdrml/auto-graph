@@ -16,7 +16,7 @@ export const TEST_PROJECT_CONFIG = {
   projectId: PROJECT_ID,
   projectType: 'NOVEL' as ProjectType,
   title: 'The Test Novel',
-  author: 'Quinn Halbrook',
+  author: 'Jordan Vale',
   premise: 'A hero embarks on a journey to save the world from ancient darkness.',
   genre: 'Fantasy',
   targetWordCount: TARGET_WORD_COUNT,

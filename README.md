@@ -2,6 +2,10 @@
 
 Autonomous AI writing orchestration platform that coordinates AI agents to produce complete long-form manuscripts — novels, novellas, short story collections, and non-fiction books — without human intervention.
 
+> **It has shipped real books.** Three complete novels (~255K words total) have come out of this pipeline end-to-end, plus non-fiction experiments. One is public: [**Every Good Child**](https://github.com/tdrml/every-good-child), a 103,751-word psychological thriller in 80 chapters — zero human-written prose, with the writer/editor/reviser loop visible in that repo's pull-request history. Two others are commercially published.
+>
+> All people and companies named in the prompt files' few-shot examples are fictional.
+
 Auto-Graph manages the full pipeline from premise to finished manuscript: outlining, chapter planning, prose writing, editorial review, revision, continuity checking, and final assembly. All prose lives in a GitHub repository as markdown files, with the platform managing the entire lifecycle through issues, branches, and pull requests.
 
 ## How It Works
@@ -210,3 +214,11 @@ A weekly scheduled workflow rebuilds the worker Docker image every Monday to pic
 - [Cover Design](docs/COVER-DESIGN.md) — AI cover image generation and title text overlay
 - [KDP Listing & Launch](docs/KDP-LISTING.md) — blurb, keywords, categories, pricing, AI disclosure, launch strategy
 - [Publishing Automation](docs/PUBLISHING-AUTOMATION.md) — integrating ebook builds into the pipeline
+
+## Provenance
+
+Auto-graph is a personal project (Feb–Jun 2026), and part of a flywheel: **31 of this repository's 158 commits were authored by dev-agents from my autonomous-SDLC platform** ([telos](https://github.com/tdrml/telos) is its public successor) — one agent platform helping build another. The interesting parts are operational: consolidating 14 FIFO queues into a single dispatcher after back-pressure problems, phantom in-flight stall recovery, ordering enforcement so the writer can't outrun the planner, and a heartbeat sweep that reaps stalled agent runs.
+
+## License
+
+MIT — see [LICENSE](LICENSE). (Manuscripts produced *by* the pipeline are separate works and carry their own rights.)

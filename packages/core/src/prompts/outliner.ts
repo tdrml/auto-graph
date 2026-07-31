@@ -255,7 +255,7 @@ Before you stage and commit, run through these questions. If any answer is "no" 
  *   regulations / timeline) with citations.
  * - Research notes becomes the working bibliography keyed by chapter.
  *
- * Written from observed signal in the Phoenix Three book run, where the fiction-tuned
+ * Written from observed signal in the Meridian Three book run, where the fiction-tuned
  * outliner produced an outline whose downstream chapters then collided with the
  * editor's no-fabrication rule.
  */

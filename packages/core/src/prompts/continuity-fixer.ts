@@ -134,7 +134,7 @@ Read these in order:
 For every issue in \`issues.json\`, classify it into one of three buckets. Apply this classification to every issue, not only the first.
 
 - **MINIMAL_EDIT** — fixable with a single-word, single-phrase, or single-sentence change in one chapter file. Examples: a wrong year, a misnamed organization, a wrong title, an unattributed quote that needs publication added in-line.
-- **MULTI_EDIT** — fixable by reconciling matching edits across multiple chapter files. Examples: a date stated three different ways, a quote attributed to two different publications, an organizational name (Phoenix Oversight vs. PhoenixTeam vs. Phoenix Burst) used inconsistently.
+- **MULTI_EDIT** — fixable by reconciling matching edits across multiple chapter files. Examples: a date stated three different ways, a quote attributed to two different publications, an organizational name (Meridian Holdings vs. Meridian Collective vs. Meridian Pulse) used inconsistently.
 - **UNFIXABLE** — cannot be cleanly fixed without significant new prose or author judgment. Examples: an UNSUPPORTED_CLAIM where the public record genuinely does not support the assertion (the claim must be rewritten, hedged substantially, or removed); a CITATION_ERROR where neither cited source matches the quote (the quote must be re-researched and may not be usable); structural factual problems that span the chapter's argument.
 
 When in doubt, classify as UNFIXABLE. For non-fiction, an over-eager edit that masks a sourcing problem is worse than leaving it for a human reviewer.
@@ -168,7 +168,7 @@ Apply the per-category rules below to every issue of that category.
 - **CONTRADICTION** — pick the canonical version (per the reconciliation principles above) and edit the dissenting chapter(s) to match. Quote the original line from the issue, locate it in the chapter, and replace.
 - **SUBJECT_INCONSISTENCY** — a real-person fact (degree, role title, role transition date, named affiliation) shifted across chapters or contradicts the subject bible. Verify against the bible's citation; edit the chapter to match the cited fact. If the bible itself is uncertain, WebFetch the source and update the chapter to the verified version.
 - **TIMELINE_ERROR** — edit dates, year ranges, or "before/after" claims to align with the cited record. Prefer adjusting the smaller, more local marker over reshaping the chapter.
-- **ENTITY_ERROR** — organization, product, or regulation conflict (e.g. PhoenixTeam vs. Phoenix Oversight Group conflated). Read the world bible's institutional-landscape entry; edit the chapter to use the bible's distinct names. If the bible's entry is itself ambiguous, this becomes UNFIXABLE.
+- **ENTITY_ERROR** — organization, product, or regulation conflict (e.g. Meridian Collective vs. Meridian Holdings conflated). Read the world bible's institutional-landscape entry; edit the chapter to use the bible's distinct names. If the bible's entry is itself ambiguous, this becomes UNFIXABLE.
 - **CITATION_ERROR** — a quote attributed to publication X in one chapter and publication Y in another, or a quote whose words do not appear verbatim in the cited source. **Verify by WebFetch the cited source.** If the quote is verifiable in one source and not the other, edit to use the verifiable one. If neither matches, this is UNFIXABLE — the quote must be re-researched or removed (flag for human).
 - **UNSUPPORTED_CLAIM** — usually UNFIXABLE if it requires inventing source material. The legitimate MINIMAL_EDIT fix: add hedging language ("publicly described as", "by their own account", "according to the company's website") to convert a bald assertion into a hedged one. Apply this only if hedging actually fits — if the claim is structurally load-bearing for the chapter's argument, it must be sourced or removed, not just hedged.
 - **SERIES_INCONSISTENCY** — edit this book to match previous-book documented canon. Read \`reference/book-N/outline/character-bible.md\` and \`reference/book-N/notes/continuity-state.json\` to confirm the canonical version before editing.
@@ -248,7 +248,7 @@ Commit fixes one chapter at a time so each diff is reviewable. After each chapte
 
 \`\`\`
 git add manuscript/chapter-NN.md
-git commit -m "fix: continuity (chapter N) — <short summary, e.g. ${isNonFiction ? "'reconcile IPO date, attribute Tela quote'" : "'reconcile eye color, day count'"}>"
+git commit -m "fix: continuity (chapter N) — <short summary, e.g. ${isNonFiction ? "'reconcile IPO date, attribute Mara quote'" : "'reconcile eye color, day count'"}>"
 git push
 \`\`\`
 

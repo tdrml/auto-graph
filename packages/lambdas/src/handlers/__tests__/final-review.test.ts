@@ -51,7 +51,7 @@ const validProject = {
     style: { voice: 'sparse', tense: 'past' as const, pov: 'third-limited' as const },
     maxRevisionRounds: 5,
     concurrencyLimit: 1,
-    author: 'Quinn Halbrook',
+    author: 'Jordan Vale',
   },
 };
 

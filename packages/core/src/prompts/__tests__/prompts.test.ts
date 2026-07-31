@@ -1190,7 +1190,7 @@ describe('buildContinuityFixerPrompt — series support', () => {
 
 describe('buildOutlinerPrompt — non-fiction gate', () => {
   const baseParams = {
-    title: 'The Phoenix Three',
+    title: 'The Meridian Three',
     premise: 'A reported business biography of three founders.',
     genre: 'Business biography',
     targetWordCount: 35000,
@@ -1266,7 +1266,7 @@ describe('buildOutlinerPrompt — non-fiction gate', () => {
 
   it('non-fiction outliner preserves shared scaffolding (project brief, completion, file paths)', () => {
     const result = buildOutlinerPrompt({ ...baseParams, projectType: ProjectType.NON_FICTION });
-    expect(result).toContain('The Phoenix Three');
+    expect(result).toContain('The Meridian Three');
     expect(result).toContain('Business biography');
     expect(result).toContain('35,000');
     expect(result).toContain('outline/master-outline.md');
@@ -1489,7 +1489,7 @@ describe('buildContinuityCheckerPrompt — non-fiction gate', () => {
 describe('buildAuditorPrompt — non-fiction gate', () => {
   const baseParams = {
     chapterCount: 12,
-    repoName: 'the-phoenix-three',
+    repoName: 'the-meridian-three',
   };
 
   it('uses fiction issue categories by default', () => {
@@ -1543,7 +1543,7 @@ describe('buildAuditorPrompt — non-fiction gate', () => {
 describe('buildContinuityFixerPrompt — non-fiction gate', () => {
   const baseParams = {
     chapterCount: 12,
-    repoName: 'the-phoenix-three',
+    repoName: 'the-meridian-three',
   };
 
   it('uses fiction reconciliation principles and categories by default', () => {

@@ -84,7 +84,7 @@ The genre this book signs (named in the master outline and research notes) sets 
 /**
  * Non-fiction craft standards.
  *
- * Tuned from observed friction in the Phoenix Three book run, where the
+ * Tuned from observed friction in the Meridian Three book run, where the
  * fiction-tuned writer produced invented sensory detail (Florida industrial-park
  * mornings, badge-swap mornings, named participants in undocumented meetings)
  * which the editor then correctly flagged as fabrication. The fight was unwinnable
@@ -99,7 +99,7 @@ The genre this book signs (named in the master outline and research notes) sets 
  * - Replaces fictional dialogue (subtext, distinct invented voices) with
  *   sourced-quote handling.
  * - Replaces the AI-fiction-cliche watchlist with the AI-non-fiction-tic
- *   watchlist actually observed in the Phoenix Three editor reviews.
+ *   watchlist actually observed in the Meridian Three editor reviews.
  * - Replaces climax handling with structural-anchor handling.
  */
 function buildNonFictionCraftStandards(): string {
@@ -123,7 +123,7 @@ Connective and transitional paragraphs do not need an explicit claim/evidence/im
 
 This is binding. Every paragraph the chapter draws from must be either cited in \`notes/research-notes.md\` (and traceable) or rendered as explicitly hedged analytical inference. Concretely:
 
-- **Direct quotes** must be verbatim from a citable publication. Embed the speaker and the publication in the prose: "In a 2024 essay on the company's blog, Tela wrote, …"; "Tanya told *Inc.* in 2024 …". A quote without a sourceable publication does not appear in the prose. **Do not paraphrase a quote and present it as quoted material.**
+- **Direct quotes** must be verbatim from a citable publication. Embed the speaker and the publication in the prose: "In a 2024 essay on the company's blog, Mara wrote, …"; "Dana told *Inc.* in 2024 …". A quote without a sourceable publication does not appear in the prose. **Do not paraphrase a quote and present it as quoted material.**
 - **Named events** (a meeting, a deal, an announcement, a panel, a podcast appearance) must come from a citable source. Name the source in the prose where natural ("at a 2023 MISMO panel, …", "in the company's news-and-insights archive, …") or in the chapter's research-notes section.
 - **Specific numbers, dates, role transitions** — anchor each one. Either to a public source or with hedging language ("by the company's own account", "publicly described as", "according to LinkedIn").
 - **Imagined interior is never allowed.** Do not write that a subject "wondered", "felt", or "thought" something unless they have publicly described thinking it. Render externally only — observable behavior, public statements, documented decisions. If the subject's interior matters and is not on the record, render it as analytical inference: "by her own account, she questioned…", "publicly, X has said…".
@@ -136,7 +136,7 @@ Render in scene only where the public record establishes the moment. The legitim
 
 - A documented panel appearance, podcast interview, or public statement — rendered with the words the subject actually said.
 - A press conference, public demo, or announcement — rendered with attested staging.
-- A subject's own published account of a moment ("In her 2024 essay, Tela described the day she …") — rendered with the words she used to describe it.
+- A subject's own published account of a moment ("In her 2024 essay, Mara described the day she …") — rendered with the words she used to describe it.
 
 The illegitimate scene-grade material:
 

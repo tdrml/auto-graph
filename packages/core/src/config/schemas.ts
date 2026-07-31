@@ -46,7 +46,7 @@ export const ProjectConfigSchema = z.object({
   author: z
     .string()
     .min(1, 'author must not be empty')
-    .default('Quinn Halbrook'),
+    .default('Jordan Vale'),
   premise: z.string().min(1, 'premise must not be empty'),
   genre: z.string().min(1, 'genre must not be empty'),
   targetWordCount: z

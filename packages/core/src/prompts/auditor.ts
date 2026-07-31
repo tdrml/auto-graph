@@ -268,28 +268,28 @@ Keep \`world-state.json\` compact (~3–4k tokens max) through aggressive compac
 \`\`\`json
 {
   "characters": {
-    "Tela Mathias": {
-      "aliases": ["Tela Gallagher Mathias"],
-      "appearance": { "publicTitle": "Managing Partner & COO, PhoenixTeam; CEO, Phoenix Burst" },
-      "lastSeen": { "chapter": 7, "context": "AFS 2019 award acceptance" },
+    "Mara Ellison": {
+      "aliases": ["Mara Voss Ellison"],
+      "appearance": { "publicTitle": "Managing Partner & COO, Meridian Collective; CEO, Meridian Pulse" },
+      "lastSeen": { "chapter": 7, "context": "GovServe 2019 award acceptance" },
       "status": "alive",
-      "relationships": { "Tanya Brennan": "co-founder", "Tom Westerlind": "co-founder" }
+      "relationships": { "Dana Whitfield": "co-founder", "Sam Okafor": "co-founder" }
     }
   },
   "timeline": [
-    { "chapter": 1, "event": "Three founders meet at PwC Consulting", "when": "2001", "source": "founders' published account" },
-    { "chapter": 7, "event": "Phoenix Oversight Group named AFS 2019 Small Business of the Year", "when": "2019", "source": "Accenture Federal Services press release" }
+    { "chapter": 1, "event": "Three founders meet at Calder Consulting", "when": "2001", "source": "founders' published account" },
+    { "chapter": 7, "event": "Meridian Holdings named GovServe 2019 Small Business of the Year", "when": "2019", "source": "GovServe Alliance press release" }
   ],
   "plotThreads": {
     "wosb-as-design-not-retrofit": {
       "opened": 4,
       "resolved": null,
-      "description": "The argument that Phoenix's WOSB designation was a deliberate design choice, not a marketing retrofit."
+      "description": "The argument that Meridian's WOSB designation was a deliberate design choice, not a marketing retrofit."
     }
   },
   "locations": {
-    "Phoenix Oversight Group, LLC": { "details": "Founded 2014–2015, parent/mentor entity" },
-    "PhoenixTeam (JV brand)": { "details": "2023, mentor-protégé JV between Phoenix Oversight and Blue Bay Business Delivery" }
+    "Meridian Holdings, LLC": { "details": "Founded 2014–2015, parent/mentor entity" },
+    "Meridian Collective (JV brand)": { "details": "2023, mentor-protégé JV between Meridian Holdings and Harborlight Delivery Partners" }
   },
   "keyObjects": {
     "TRID rule": { "lastSeen": { "chapter": 3, "context": "implementation date October 3, 2015" } }
@@ -321,9 +321,9 @@ Append issues to \`notes/audit-workspace/issues.json\` as an array. Use this sha
     "category": "CONTRADICTION",
     "chapterA": 3,
     "chapterB": 5,
-    "title": "Black Knight IPO date",
+    "title": "Aldrin Financial IPO date",
     "excerptA": "the company's May 2014 IPO",
-    "excerptB": "the May 2015 Black Knight IPO",
+    "excerptB": "the May 2015 Aldrin Financial IPO",
     "description": "The IPO date is given as 2014 in Ch3 and 2015 in Ch5 — only one is correct against the public record."
   }
 ]
@@ -335,7 +335,7 @@ Issue categories — non-fiction:
 - **UNSUPPORTED_CLAIM** — an assertion in the chapter that the public record does not support, made without hedging. The fix is hedge or cite. (Replaces the fictional unresolved-thread category for non-fiction.)
 - **TIMELINE_ERROR** — events that violate established chronology (impossible direction-of-time, two dated events overlapping that the public record places sequentially, year-math errors).
 - **SUBJECT_INCONSISTENCY** — a real-person fact (degree, role transition, title, named affiliation, quoted statement) that shifted between chapters or contradicts the subject bible.
-- **ENTITY_ERROR** — organization, product, program, regulation conflict (e.g. PhoenixTeam vs. Phoenix Oversight Group conflated; LoanSphere vs. Black Knight Financial Services treated as the same entity).
+- **ENTITY_ERROR** — organization, product, program, regulation conflict (e.g. Meridian Collective vs. Meridian Holdings conflated; LoanOrbit vs. Aldrin Financial Systems treated as the same entity).
 - **CITATION_ERROR** — a direct quote attributed to publication X in one chapter and publication Y in another; or a quote whose words do not appear verbatim in the cited source. CITATION errors are critical for non-fiction credibility.${seriesBookNumber !== undefined ? `
 - **SERIES_INCONSISTENCY** — a factual contradiction between this book and established canon from previous books. See Series Context below.` : ''}
 

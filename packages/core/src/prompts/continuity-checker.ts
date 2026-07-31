@@ -153,7 +153,7 @@ Read the chapter and check for the following classes of issue. This is reported 
 
 - **SUBJECT consistency**: real-person facts in the chapter (degrees, role transitions with dates, publications, panel appearances, named publications/employers). Cross-check against the subject bible. Does the chapter assert a year or a title that contradicts the bible's cited record?
 - **TIMELINE consistency**: dates, years, time-elapsed claims, direction-of-time. The chapter says X happened in 2013 but the bible has it in 2011 — flag. The chapter has Y happening "before" Z but Z happened first — flag.
-- **ENTITY consistency**: named organizations, products, programs, regulations. Phoenix Oversight Group vs. PhoenixTeam vs. Phoenix Burst kept distinct; LoanSphere vs. Black Knight; named clients and what they did.
+- **ENTITY consistency**: named organizations, products, programs, regulations. Meridian Holdings vs. Meridian Collective vs. Meridian Pulse kept distinct; LoanOrbit vs. Aldrin Financial; named clients and what they did.
 - **CITATION consistency**: direct quotes attributed to named subjects. Does the chapter quote someone with words that do not appear verbatim in any cited source? Does a quote attributed to publication X in this chapter match the publication and date the bible has on file? Quote attribution mismatches are critical.
 - **SOURCING completeness**: claims rendered without hedging that the public record cannot fully support. The chapter asserts "X decided Y" without source — flag for the fixer.${seriesBookNumber !== undefined ? `
 - **SERIES_CONTINUITY**: cross-book factual contradictions against established canon (returning subjects' facts, prior-book documented events, prior-book named entities).` : ''}
@@ -177,10 +177,10 @@ interface ContinuityDelta {
   // change in this chapter. Map non-fiction semantics onto the schema:
   //   name              — full public name
   //   aliases           — only those publicly used
-  //   currentLocation   — primary public affiliation as of this chapter (e.g. "Black Knight, LoanSphere SVP, 2013"); avoid invented private locations
+  //   currentLocation   — primary public affiliation as of this chapter (e.g. "Aldrin Financial, LoanOrbit SVP, 2013"); avoid invented private locations
   //   status            — always 'alive' for living subjects; 'unknown' if not publicly known; 'dead' only with a public obituary citation
   //   lastAppearanceChapter — the chapter where the subject was last referenced
-  //   relationships     — public/professional relationships (e.g. "co-founder of Phoenix Oversight Group with Tela Mathias and Tom Westerlind")
+  //   relationships     — public/professional relationships (e.g. "co-founder of Meridian Holdings with Mara Ellison and Sam Okafor")
   characters: Array<{
     name: string;
     aliases: string[];
@@ -210,7 +210,7 @@ interface ContinuityDelta {
     keyEvents: string[];  // only NEW claim-advances from this chapter
   }>;
   // Cited factual claims introduced or refined in this chapter, keyed by topic.
-  // The map is topic → claim+source (e.g. "PhoenixTeam founding": "2014–2015 (per Inc. 5000 listing 2025)").
+  // The map is topic → claim+source (e.g. "Meridian Collective founding": "2014–2015 (per Inc. 5000 listing 2025)").
   // For non-fiction, only include keys that changed or are new in this chapter.
   worldState: Record<string, string>;
 }
@@ -260,7 +260,7 @@ Capture:
 
 - The chapter's central analytical claim — what does this chapter argue?
 - The named subjects, named entities, and dated events the chapter establishes.
-- Specific quotes the chapter cites, with their attribution (e.g. "the chapter quotes Tela's 2024 essay on…").
+- Specific quotes the chapter cites, with their attribution (e.g. "the chapter quotes Mara's 2024 essay on…").
 - The structural function the chapter served (origin / pinch point / recognition payoff / pivot / now-and-next) and any setups planted for later chapters.
 - Any open questions the chapter left for later chapters to address.
 
