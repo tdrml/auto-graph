@@ -10,7 +10,7 @@ Auto-Graph manages the full pipeline from premise to finished manuscript: outlin
 
 ## How It Works
 
-A user creates a "kickoff" issue on the [orchestration repo](https://github.com/tdrml/auto-graph-books) with a `kickoff` label and a YAML body containing the project configuration (premise, genre, style, word count targets, etc.). From there, the pipeline runs autonomously:
+A user creates a "kickoff" issue on a (private) orchestration repo with a `kickoff` label and a YAML body containing the project configuration (premise, genre, style, word count targets, etc.). From there, the pipeline runs autonomously:
 
 ```
 Kickoff Issue → Bootstrap Project → Create Repo → Generate Outline → Plan Chapters
