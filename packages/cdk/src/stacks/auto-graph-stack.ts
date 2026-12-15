@@ -136,7 +136,6 @@ export class AutoGraphStack extends Stack {
       queues: this.queues,
       stateMachine: this.orchestration.stateMachine,
       compute: this.compute,
-      projectsTable: this.database.projectsTable,
     });
   }
 }

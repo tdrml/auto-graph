@@ -31,7 +31,7 @@
 | **API Gateway (HTTP API)** | Webhook ingress | Receives GitHub webhooks. HTTP API (v2) for lower latency and cost vs REST API. |
 | **EventBridge Pipes** | SQS → Step Functions routing | Connects SQS FIFO to Step Functions without glue Lambda. Filtering and enrichment built-in. |
 | **ECR** | Container registry | Stores worker Docker images. Private registry with image scanning. |
-| **CloudWatch** | Monitoring and alerting | Native integration with all AWS services. Structured log queries, metric alarms, dashboards. |
+| **CloudWatch** | Monitoring and alerting | Native integration with all AWS services. Structured log queries, metric alarms. |
 | **CDK v2** | Infrastructure as Code | TypeScript-native IaC, same language as application code. L2/L3 constructs reduce boilerplate. Actively maintained by AWS with regular releases. |
 
 ### Application Libraries
