@@ -3,7 +3,6 @@ import { Construct } from 'constructs';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import * as cw_actions from 'aws-cdk-lib/aws-cloudwatch-actions';
 import * as sns from 'aws-cdk-lib/aws-sns';
-import type * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import type * as sfn from 'aws-cdk-lib/aws-stepfunctions';
 import type { ComputeCluster } from './compute.js';
 import type { QueueConstruct } from './queue.js';
@@ -13,7 +12,6 @@ export interface MonitoringProps {
   queues: QueueConstruct;
   stateMachine: sfn.StateMachine;
   compute: ComputeCluster;
-  projectsTable: dynamodb.ITable;
 }
 
 export class Monitoring extends Construct {
@@ -22,7 +20,7 @@ export class Monitoring extends Construct {
   constructor(scope: Construct, id: string, props: MonitoringProps) {
     super(scope, id);
 
-    const { prefix, queues, stateMachine, compute, projectsTable } = props;
+    const { prefix, queues, stateMachine, compute } = props;
 
     // SNS topic for alert notifications
     this.alertsTopic = new sns.Topic(this, 'AlertsTopic', {
@@ -99,73 +97,5 @@ export class Monitoring extends Construct {
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
     sfnFailureAlarm.addAlarmAction(snsAction);
-
-    // CloudWatch operational dashboard
-    const dashboard = new cloudwatch.Dashboard(this, 'OperationalDashboard', {
-      dashboardName: `${prefix}-operations`,
-    });
-
-    dashboard.addWidgets(
-      new cloudwatch.SingleValueWidget({
-        title: 'Active Projects Count',
-        metrics: [
-          projectsTable.metric('ItemCount', {
-            statistic: 'Average',
-            period: Duration.hours(6),
-            label: 'Active Projects',
-          }),
-        ],
-        width: 6,
-      }),
-      new cloudwatch.GraphWidget({
-        title: 'Lambda Invocations & Errors',
-        left: [lambdaInvocations],
-        right: [lambdaErrors],
-        width: 18,
-      }),
-    );
-
-    dashboard.addWidgets(
-      new cloudwatch.GraphWidget({
-        title: 'SQS Queue Depth (Work Queue)',
-        left: [
-          queues.queue.metricApproximateNumberOfMessagesVisible({
-            period: Duration.minutes(5),
-          }),
-        ],
-        width: 12,
-      }),
-      new cloudwatch.GraphWidget({
-        title: 'SQS Queue Depth (DLQ)',
-        left: [
-          queues.dlq.metricApproximateNumberOfMessagesVisible({
-            period: Duration.minutes(5),
-          }),
-        ],
-        width: 12,
-      }),
-    );
-
-    dashboard.addWidgets(
-      new cloudwatch.GraphWidget({
-        title: 'Step Functions Executions',
-        left: [stateMachine.metricStarted({ period: Duration.minutes(5) })],
-        right: [stateMachine.metricFailed({ period: Duration.minutes(5) })],
-        width: 12,
-      }),
-      new cloudwatch.GraphWidget({
-        title: 'ECS Task Failures',
-        left: [
-          new cloudwatch.Metric({
-            namespace: 'AutoGraph',
-            metricName: 'ECSTaskFailures',
-            dimensionsMap: { ClusterName: compute.cluster.clusterName },
-            statistic: 'Sum',
-            period: Duration.minutes(5),
-          }),
-        ],
-        width: 12,
-      }),
-    );
   }
 }

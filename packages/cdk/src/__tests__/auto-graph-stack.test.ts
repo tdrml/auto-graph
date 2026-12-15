@@ -423,18 +423,6 @@ describe('AutoGraphStack', () => {
     });
   });
 
-  describe('CloudWatch dashboard', () => {
-    it('creates exactly 1 dashboard', () => {
-      template.resourceCountIs('AWS::CloudWatch::Dashboard', 1);
-    });
-
-    it('names the dashboard with the prefix', () => {
-      template.hasResourceProperties('AWS::CloudWatch::Dashboard', {
-        DashboardName: 'test-operations',
-      });
-    });
-  });
-
   describe('API Gateway', () => {
     it('creates exactly 1 HTTP API', () => {
       template.resourceCountIs('AWS::ApiGatewayV2::Api', 1);

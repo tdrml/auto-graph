@@ -127,7 +127,7 @@ The infrastructure is composed of 10 CDK constructs:
 | **functions** | 14 Lambda functions with least-privilege IAM roles |
 | **api** | API Gateway HTTP API (POST /webhooks/github) |
 | **orchestration** | Step Functions state machine for ECS task polling |
-| **monitoring** | CloudWatch alarms, dashboards, log groups |
+| **monitoring** | CloudWatch alarms, log groups |
 
 ## Kickoff Configuration
 
